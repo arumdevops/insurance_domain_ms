@@ -10,6 +10,6 @@ import java.util.UUID;
 
 @Repository
 public interface RuleVersionRepository extends JpaRepository<RuleVersion, UUID> {
-    List<RuleVersion> findByRuleIdOrderByVersionNumberDesc(UUID ruleId);
-    Optional<RuleVersion> findByRuleIdAndVersionNumber(UUID ruleId, Integer versionNumber);
+    List<RuleVersion> findByRule_RuleIdOrderByVersionNumberDesc(UUID ruleId);
+    Optional<RuleVersion> findByRule_RuleIdAndVersionNumber(UUID ruleId, Integer versionNumber);
 }

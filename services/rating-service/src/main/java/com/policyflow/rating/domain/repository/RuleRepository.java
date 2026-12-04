@@ -10,7 +10,7 @@ import java.util.UUID;
 
 @Repository
 public interface RuleRepository extends JpaRepository<Rule, UUID> {
-    List<Rule> findByRuleType(Rule.RuleType type);
+    List<Rule> findByType(Rule.RuleType type);
     List<Rule> findByIsActive(boolean isActive);
     Optional<Rule> findByRuleCode(String ruleCode);
     List<Rule> findByPriorityBetween(int min, int max);

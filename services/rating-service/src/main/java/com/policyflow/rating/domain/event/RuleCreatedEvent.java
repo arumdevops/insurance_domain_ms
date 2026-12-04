@@ -1,5 +1,6 @@
 package com.policyflow.rating.domain.event;
 
+import com.policyflow.rating.domain.model.Rule;
 import lombok.*;
 
 import java.time.Instant;
