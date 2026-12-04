@@ -64,6 +64,7 @@ public class Quote {
         QUOTED,
         UNDERWRITING,
         APPROVED,
-        REJECTED
+        REJECTED,
+        BOUND
     }
 }

@@ -1,115 +1,107 @@
 package com.policyflow.policy.application.service;
 
 import com.policyflow.policy.application.dto.QuoteDto;
+import com.policyflow.policy.application.dto.QuoteRequest;
+import com.policyflow.policy.domain.event.PolicyBoundEvent;
 import com.policyflow.policy.domain.event.QuoteApprovedEvent;
 import com.policyflow.policy.domain.event.QuoteCreatedEvent;
+import com.policyflow.policy.domain.model.Policy;
+import com.policyflow.policy.domain.model.PolicyVersion;
 import com.policyflow.policy.domain.model.Quote;
-import com.policyflow.policy.domain.repository.QuoteRepository;
+import com.policyflow.policy.domain.model.Quote.QuoteStatus;
 import com.policyflow.policy.domain.repository.PolicyRepository;
 import com.policyflow.policy.domain.repository.PolicyVersionRepository;
+import com.policyflow.policy.domain.repository.QuoteRepository;
 import com.policyflow.policy.infrastructure.kafka.PolicyEventPublisher;
 import lombok.RequiredArgsConstructor;
-import org.mapstruct.*;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
-import java.math.BigDecimal;
-import java.time.LocalDate;
-import java.util.Optional;
 import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
+@Transactional
 public class QuoteService {
+    private final QuoteRepository quotes;
+    private final PolicyRepository policies;
+    private final PolicyVersionRepository versions;
+    private final PolicyEventPublisher events;
 
-    private final QuoteRepository quoteRepository;
-    private final PolicyRepository policyRepository;
-    private final PolicyVersionRepository policyVersionRepository;
-    private final QuoteMapper quoteMapper;
-    private final PolicyEventPublisher policyEventPublisher;
-
-    public QuoteDto createQuote(QuoteDto quoteDto) {
-        Quote quote = quoteMapper.toEntity(quoteDto);
-        Quote savedQuote = quoteRepository.save(quote);
-        // Publish event
-        QuoteCreatedEvent event = QuoteCreatedEvent.from(savedQuote, UUID.randomUUID());
-        policyEventPublisher.publishQuoteCreated(event);
-        return quoteMapper.toDto(savedQuote);
+    public QuoteDto create(QuoteRequest request) {
+        if (!request.expirationDate().isAfter(request.effectiveDate())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "expirationDate must be after effectiveDate");
+        }
+        Quote quote = new Quote();
+        quote.setCustomerId(request.customerId());
+        quote.setPremiumAmount(request.premiumAmount());
+        quote.setEffectiveDate(request.effectiveDate());
+        quote.setExpirationDate(request.expirationDate());
+        quote.setStatus(QuoteStatus.QUOTED);
+        Quote saved = quotes.save(quote);
+        events.publishQuoteCreated(QuoteCreatedEvent.from(saved, UUID.randomUUID()));
+        return QuoteDto.from(saved);
     }
 
-    public Optional<QuoteDto> getQuoteById(UUID quoteId) {
-        return quoteRepository.findByQuoteId(quoteId)
-                .map(quoteMapper::toDto);
+    public QuoteDto get(UUID id) {
+        return QuoteDto.from(find(id));
     }
 
-    @Transactional
-    public Optional<QuoteDto> bindQuote(UUID quoteId) {
-        return quoteRepository.findByQuoteId(quoteId)
-                .map(quote -> {
-                    // Check if quote is in APPROVED state
-                    if (!quote.getStatus().equals(Quote.QuoteStatus.APPROVED)) {
-                        throw new IllegalStateException("Quote must be in APPROVED state to bind");
-                    }
-                    // Create a policy from the quote
-                    Policy policy = new Policy();
-                    policy.setCustomerId(quote.getCustomerId());
-                    policy.setStatus(Policy.PolicyStatus.BOUND);
-                    Policy savedPolicy = policyRepository.save(policy);
-
-                    // Create the first version of the policy
-                    PolicyVersion policyVersion = new PolicyVersion();
-                    policyVersion.setPolicy(savedPolicy);
-                    policyVersion.setVersionNumber(1);
-                    policyVersion.setEffectiveFrom(quote.getEffectiveDate());
-                    policyVersion.setEffectiveTo(null); // Current version
-                    policyVersion.setStatus(Policy.PolicyStatus.BOUND);
-                    policyVersion.setPremiumAmount(quote.getPremiumAmount());
-                    policyVersionRepository.save(policyVersion);
-
-                    // Update the quote to point to the policy and change status
-                    quote.setPolicyId(savedPolicy.getPolicyId());
-                    quote.setStatus("BOUND"); // Using string for now, but we should update the enum to include BOUND
-                    Quote updatedQuote = quoteRepository.save(quote);
-                    // Publish events
-                    PolicyBoundEvent policyBoundEvent = PolicyBoundEvent.from(savedPolicy, UUID.randomUUID());
-                    policyEventPublisher.publishPolicyBound(policyBoundEvent);
-
-                    return quoteMapper.toDto(updatedQuote);
-                });
+    public QuoteDto submit(UUID id) {
+        Quote quote = find(id);
+        require(quote.getStatus() == QuoteStatus.QUOTED, quote);
+        quote.setStatus(QuoteStatus.UNDERWRITING);
+        return QuoteDto.from(quote);
     }
 
-    public Optional<QuoteDto> cancelQuote(UUID quoteId) {
-        return quoteRepository.findByQuoteId(quoteId)
-                .map(quote -> {
-                    // Only allow cancellation if not already bound or active
-                    if (quote.getStatus().equals(Quote.QuoteStatus.APPROVED) ||
-                        quote.getStatus().equals(Quote.QuoteStatus.QUOTED) ||
-                        quote.getStatus().equals(Quote.QuoteStatus.UNDERWRITING)) {
-                        quote.setStatus(Quote.QuoteStatus.REJECTED); // Using REJECTED for cancellation of quote
-                        Quote updatedQuote = quoteRepository.save(quote);
-                        // Publish event? We don't have a QuoteCancelledEvent, but we can create one or use QuoteRejectedEvent?
-                        // For now, we don't have a QuoteCancelledEvent. We'll skip for now.
-                        return quoteMapper.toDto(updatedQuote);
-                    } else {
-                        throw new IllegalStateException("Quote cannot be cancelled in current state: " + quote.getStatus());
-                    }
-                });
+    public QuoteDto approve(UUID id) {
+        Quote quote = find(id);
+        require(quote.getStatus() == QuoteStatus.UNDERWRITING, quote);
+        quote.setStatus(QuoteStatus.APPROVED);
+        events.publishQuoteApproved(QuoteApprovedEvent.from(quote, UUID.randomUUID()));
+        return QuoteDto.from(quote);
     }
 
-    // We need a method to approve a quote (called by underwriting)
-    @Transactional
-    public Optional<QuoteDto> approveQuote(UUID quoteId) {
-        return quoteRepository.findByQuoteId(quoteId)
-                .map(quote -> {
-                    if (!quote.getStatus().equals(Quote.QuoteStatus.UNDERWRITING)) {
-                        throw new IllegalStateException("Quote must be in UNDERWRITING state to approve");
-                    }
-                    quote.setStatus(Quote.QuoteStatus.APPROVED);
-                    Quote updatedQuote = quoteRepository.save(quote);
-                    // Publish event
-                    QuoteApprovedEvent event = QuoteApprovedEvent.from(updatedQuote, UUID.randomUUID());
-                    policyEventPublisher.publishQuoteApproved(event);
-                    return quoteMapper.toDto(updatedQuote);
-                });
+    public QuoteDto bind(UUID id) {
+        Quote quote = find(id);
+        require(quote.getStatus() == QuoteStatus.APPROVED, quote);
+
+        Policy policy = new Policy();
+        policy.setCustomerId(quote.getCustomerId());
+        policy.setStatus(Policy.PolicyStatus.BOUND);
+        Policy savedPolicy = policies.save(policy);
+
+        PolicyVersion version = new PolicyVersion();
+        version.setPolicy(savedPolicy);
+        version.setVersionNumber(1);
+        version.setEffectiveFrom(quote.getEffectiveDate());
+        version.setStatus(Policy.PolicyStatus.BOUND);
+        version.setPremiumAmount(quote.getPremiumAmount());
+        versions.save(version);
+
+        quote.setPolicyId(savedPolicy.getPolicyId());
+        quote.setStatus(QuoteStatus.BOUND);
+        events.publishPolicyBound(PolicyBoundEvent.from(savedPolicy, UUID.randomUUID()));
+        return QuoteDto.from(quote);
+    }
+
+    public QuoteDto cancel(UUID id) {
+        Quote quote = find(id);
+        require(quote.getStatus() != QuoteStatus.BOUND && quote.getStatus() != QuoteStatus.REJECTED, quote);
+        quote.setStatus(QuoteStatus.REJECTED);
+        return QuoteDto.from(quote);
+    }
+
+    private Quote find(UUID id) {
+        return quotes.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Quote not found"));
+    }
+
+    private void require(boolean allowed, Quote quote) {
+        if (!allowed) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Not allowed in state " + quote.getStatus());
+        }
     }
 }

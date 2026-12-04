@@ -50,10 +50,12 @@ public class RuleEngineService {
                     RuleVersion ruleVersion = ruleVersionRepository.findByRule_RuleIdOrderByVersionNumberDesc(rule.getRuleId())
                             .stream()
                             .findFirst()
-                            .orElseThrow(() -> new IllegalStateException("No version found for rule: " + rule.getRuleId()));
+                            .orElse(null);
 
                     // Evaluate the condition
-                    boolean conditionResult = evaluateCondition(ruleVersion.getConditionExpression(), contextAttributes);
+                    boolean conditionResult = evaluateCondition(
+                            ruleVersion != null ? ruleVersion.getConditionExpression() : rule.getConditionExpression(),
+                            contextAttributes);
 
                     // Determine the action
                     RuleEvaluationResult result;

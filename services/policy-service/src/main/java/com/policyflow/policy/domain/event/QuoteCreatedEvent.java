@@ -1,5 +1,6 @@
 package com.policyflow.policy.domain.event;
 
+import com.policyflow.policy.domain.model.Quote;
 import lombok.*;
 
 import java.time.Instant;

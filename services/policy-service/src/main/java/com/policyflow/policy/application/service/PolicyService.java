@@ -1,143 +1,142 @@
 package com.policyflow.policy.application.service;
 
+import com.policyflow.policy.application.dto.EndorsementDto;
+import com.policyflow.policy.application.dto.EndorsementRequest;
 import com.policyflow.policy.application.dto.PolicyDto;
+import com.policyflow.policy.application.dto.PolicyVersionDto;
 import com.policyflow.policy.domain.event.PolicyActivatedEvent;
+import com.policyflow.policy.domain.event.PolicyVersionCreatedEvent;
+import com.policyflow.policy.domain.model.Endorsement;
 import com.policyflow.policy.domain.model.Policy;
+import com.policyflow.policy.domain.model.Policy.PolicyStatus;
+import com.policyflow.policy.domain.model.PolicyVersion;
+import com.policyflow.policy.domain.repository.EndorsementRepository;
 import com.policyflow.policy.domain.repository.PolicyRepository;
 import com.policyflow.policy.domain.repository.PolicyVersionRepository;
 import com.policyflow.policy.infrastructure.kafka.PolicyEventPublisher;
 import lombok.RequiredArgsConstructor;
-import org.mapstruct.*;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.util.Optional;
+import java.util.List;
 import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
+@Transactional
 public class PolicyService {
+    private final PolicyRepository policies;
+    private final PolicyVersionRepository versions;
+    private final EndorsementRepository endorsements;
+    private final PolicyEventPublisher events;
 
-    private final PolicyRepository policyRepository;
-    private final PolicyVersionRepository policyVersionRepository;
-    private final PolicyMapper policyMapper;
-    private final PolicyEventPublisher policyEventPublisher;
-
-    public Optional<PolicyDto> getPolicyById(UUID policyId) {
-        return policyRepository.findByPolicyId(policyId)
-                .map(policyMapper::toDto);
+    public PolicyDto get(UUID id) {
+        return PolicyDto.from(find(id));
     }
 
-    @Transactional
-    public Optional<PolicyDto> activatePolicy(UUID policyId) {
-        return policyRepository.findByPolicyId(policyId)
-                .map(policy -> {
-                    // Check if policy is in BOUND state
-                    if (!policy.getStatus().equals(Policy.PolicyStatus.BOUND)) {
-                        throw new IllegalStateException("Policy must be in BOUND state to activate");
-                    }
-                    // Activate the policy
-                    policy.setStatus(Policy.PolicyStatus.ACTIVE);
-                    Policy updatedPolicy = policyRepository.save(policy);
-
-                    // Update the current version status to ACTIVE
-                    // We assume the current version is the one with effectiveTo = null
-                    policyVersionRepository.findByPolicyIdOrderByVersionNumberDesc(policy.getPolicyId())
-                            .ifPresent(policyVersions -> {
-                                if (!policyVersions.isEmpty()) {
-                                    PolicyVersion currentVersion = policyVersions.get(0);
-                                    currentVersion.setStatus(Policy.PolicyStatus.ACTIVE);
-                                    policyVersionRepository.save(currentVersion);
-                                }
-                            });
-
-                    // Publish event
-                    PolicyActivatedEvent event = PolicyActivatedEvent.from(updatedPolicy, UUID.randomUUID());
-                    policyEventPublisher.publishPolicyActivated(event);
-
-                    return policyMapper.toDto(updatedPolicy);
-                });
+    public PolicyDto activate(UUID id) {
+        Policy policy = find(id);
+        require(policy.getStatus() == PolicyStatus.BOUND, policy);
+        changeStatus(policy, PolicyStatus.ACTIVE);
+        events.publishPolicyActivated(PolicyActivatedEvent.from(policy, UUID.randomUUID()));
+        return PolicyDto.from(policy);
     }
 
-    @Transactional
-    public Optional<PolicyDto> cancelPolicy(UUID policyId) {
-        return policyRepository.findByPolicyId(policyId)
-                .map(policy -> {
-                    // Allow cancellation from BOUND or ACTIVE state
-                    if (policy.getStatus().equals(Policy.PolicyStatus.BOUND) ||
-                        policy.getStatus().equals(Policy.PolicyStatus.ACTIVE)) {
-                        policy.setStatus(Policy.PolicyStatus.CANCELLED);
-                        Policy updatedPolicy = policyRepository.save(policy);
-
-                        // Update the current version status to CANCELLED
-                        policyVersionRepository.findByPolicyIdOrderByVersionNumberDesc(policy.getPolicyId())
-                                .ifPresent(policyVersions -> {
-                                    if (!policyVersions.isEmpty()) {
-                                        PolicyVersion currentVersion = policyVersions.get(0);
-                                        currentVersion.setStatus(Policy.PolicyStatus.CANCELLED);
-                                        policyVersionRepository.save(currentVersion);
-                                    }
-                                });
-
-                        return policyMapper.toDto(updatedPolicy);
-                    } else {
-                        throw new IllegalStateException("Policy cannot be cancelled in current state: " + policy.getStatus());
-                    }
-                });
+    public PolicyDto cancel(UUID id) {
+        Policy policy = find(id);
+        require(isOpen(policy), policy);
+        changeStatus(policy, PolicyStatus.CANCELLED);
+        return PolicyDto.from(policy);
     }
 
-    @Transactional
-    public Optional<PolicyDto> renewPolicy(UUID policyId) {
-        return policyRepository.findByPolicyId(policyId)
-                .map(policy -> {
-                    // Allow renewal only from ACTIVE or EXPIRED? Actually, we renew before expiration.
-                    // For simplicity, we allow renewal from ACTIVE.
-                    if (!policy.getStatus().equals(Policy.PolicyStatus.ACTIVE)) {
-                        throw new IllegalStateException("Policy must be in ACTIVE state to renew");
-                    }
-                    // Create a new policy for the renewal
-                    Policy newPolicy = new Policy();
-                    newPolicy.setCustomerId(policy.getCustomerId());
-                    newPolicy.setStatus(Policy.PolicyStatus.BOUND); // New policy starts as BOUND
-                    Policy savedNewPolicy = policyRepository.save(newPolicy);
+    public PolicyDto renew(UUID id) {
+        Policy old = find(id);
+        require(old.getStatus() == PolicyStatus.ACTIVE, old);
+        BigDecimal premium = current(id).getPremiumAmount();
 
-                    // We need to get the current version of the old policy to create a new version for the new policy
-                    // For simplicity, we copy the current version's premium and effective dates?
-                    // In reality, we would call the rating service to get a new premium and set new effective dates.
-                    // But for demonstration, we'll copy the current version and adjust the effective dates.
+        Policy renewal = new Policy();
+        renewal.setCustomerId(old.getCustomerId());
+        renewal.setStatus(PolicyStatus.BOUND);
+        Policy saved = policies.save(renewal);
+        addVersion(saved, 1, LocalDate.now(), premium);
+        changeStatus(old, PolicyStatus.RENEWED);
+        return PolicyDto.from(saved);
+    }
 
-                    // Get the current version of the old policy
-                    PolicyVersion currentOldVersion = policyVersionRepository.findByPolicyIdOrderByVersionNumberDesc(policy.getPolicyId())
-                            .stream()
-                            .findFirst()
-                            .orElseThrow(() -> new IllegalStateException("No current version found for policy"));
+    public List<PolicyVersionDto> history(UUID id) {
+        find(id);
+        return versions.findByPolicy_PolicyIdOrderByVersionNumberDesc(id).stream()
+                .map(PolicyVersionDto::from)
+                .toList();
+    }
 
-                    // Create a new version for the new policy
-                    PolicyVersion newVersion = new PolicyVersion();
-                    newVersion.setPolicy(savedNewPolicy);
-                    newVersion.setVersionNumber(1);
-                    // For renewal, the effective date is typically the day after the old policy expires
-                    // We don't have the expiration date in the policy, but we can assume it's in the policy version?
-                    // Actually, the policy version has effectiveFrom and effectiveTo. The old policy's current version effectiveTo is the expiration date.
-                    // We'll set the new policy's effectiveFrom to the day after the old policy's effectiveTo.
-                    // But note: the old policy's current version effectiveTo is null (because it's current).
-                    // We need to store the expiration date somewhere. Let's assume we have a field in the policy for expiration date?
-                    // We don't. We'll skip the date calculation for now and set a placeholder.
-                    // In a real scenario, we would have the policy term and calculate accordingly.
-                    newVersion.setEffectiveFrom(LocalDate.now()); // Placeholder
-                    newVersion.setEffectiveTo(null);
-                    newVersion.setStatus(Policy.PolicyStatus.BOUND);
-                    // For renewal, we might keep the same premium or adjust. We'll keep the same for now.
-                    newVersion.setPremiumAmount(currentOldVersion.getPremiumAmount());
-                    policyVersionRepository.save(newVersion);
+    public PolicyVersionDto asOf(UUID id, LocalDate date) {
+        return versions.findByPolicyIdAndDate(id, date)
+                .map(PolicyVersionDto::from)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No version on that date"));
+    }
 
-                    // Publish event for the new version
-                    PolicyVersionCreatedEvent versionEvent = PolicyVersionCreatedEvent.from(newVersion, UUID.randomUUID());
-                    policyEventPublisher.publishPolicyVersionCreated(versionEvent);
+    public EndorsementDto endorse(UUID id, EndorsementRequest request) {
+        Policy policy = find(id);
+        require(isOpen(policy), policy);
+        PolicyVersion previous = current(id);
+        if (!request.effectiveDate().isAfter(previous.getEffectiveFrom())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "effectiveDate must be after " + previous.getEffectiveFrom());
+        }
+        previous.setEffectiveTo(request.effectiveDate().minusDays(1));
+        PolicyVersion next = addVersion(policy, previous.getVersionNumber() + 1, request.effectiveDate(),
+                previous.getPremiumAmount().add(request.premiumChange()));
 
-                    // Return the new policy as DTO
-                    return policyMapper.toDto(savedNewPolicy);
-                });
+        Endorsement endorsement = new Endorsement();
+        endorsement.setPolicy(policy);
+        endorsement.setVersion(next);
+        endorsement.setType(request.type());
+        endorsement.setPremiumChange(request.premiumChange());
+        endorsement.setEffectiveDate(request.effectiveDate());
+        endorsement.setDescription(request.description());
+        return EndorsementDto.from(endorsements.save(endorsement));
+    }
+
+    private PolicyVersion addVersion(Policy policy, int number, LocalDate from, BigDecimal premium) {
+        PolicyVersion version = new PolicyVersion();
+        version.setPolicy(policy);
+        version.setVersionNumber(number);
+        version.setEffectiveFrom(from);
+        version.setStatus(policy.getStatus());
+        version.setPremiumAmount(premium);
+        PolicyVersion saved = versions.save(version);
+        events.publishPolicyVersionCreated(PolicyVersionCreatedEvent.from(saved, UUID.randomUUID()));
+        return saved;
+    }
+
+    private void changeStatus(Policy policy, PolicyStatus status) {
+        policy.setStatus(status);
+        current(policy.getPolicyId()).setStatus(status);
+    }
+
+    private PolicyVersion current(UUID policyId) {
+        return versions.findByPolicy_PolicyIdOrderByVersionNumberDesc(policyId).stream()
+                .findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.CONFLICT, "Policy has no version"));
+    }
+
+    private boolean isOpen(Policy policy) {
+        return policy.getStatus() == PolicyStatus.BOUND || policy.getStatus() == PolicyStatus.ACTIVE;
+    }
+
+    private Policy find(UUID id) {
+        return policies.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Policy not found"));
+    }
+
+    private void require(boolean allowed, Policy policy) {
+        if (!allowed) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Not allowed in state " + policy.getStatus());
+        }
     }
 }
