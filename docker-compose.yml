@@ -93,6 +93,21 @@ services:
       - kafka
       - redis
 
+  claims-service:
+    build:
+      context: ./services/claims-service
+    ports:
+      - "8083:8083"
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/claimsservice
+      SPRING_DATASOURCE_USERNAME: policyflow
+      SPRING_DATASOURCE_PASSWORD: policyflow123
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SPRING_PROFILES_ACTIVE: default
+    depends_on:
+      - postgres
+      - kafka
+
   redis:
     image: redis:7-alpine
     ports:
