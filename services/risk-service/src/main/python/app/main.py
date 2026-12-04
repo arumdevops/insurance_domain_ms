@@ -7,12 +7,14 @@ import os
 import uuid
 from datetime import datetime
 from confluent_kafka import Producer, Consumer, KafkaError
+from prometheus_fastapi_instrumentator import Instrumentator
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title="Risk/Fraud Service", version="0.1.0")
+Instrumentator().instrument(app).expose(app, endpoint="/metrics")
 
 # Kafka configuration
 KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")

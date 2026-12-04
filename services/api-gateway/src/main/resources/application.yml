@@ -34,9 +34,25 @@ spring:
             - Path=/api/claims,/api/claims/**
           filters:
             - RewritePath=/api/(?<rest>.*), /api/api/v1/$\{rest}
+        - id: audit
+          uri: http://audit-service:8084
+          predicates:
+            - Path=/api/audit,/api/audit/**
+          filters:
+            - RewritePath=/api/(?<rest>.*), /api/api/v1/$\{rest}
 
 management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics,prometheus
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true

@@ -1,5 +1,13 @@
 #version: '3.8'
 
+# OpenTelemetry Java agent settings shared by all JVM services (agent is baked into each image)
+x-otel-java: &otel-java
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
+  OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+  OTEL_METRICS_EXPORTER: none
+  OTEL_LOGS_EXPORTER: none
+  OTEL_PROPAGATORS: tracecontext,baggage
+
 services:
   zookeeper:
     image: confluentinc/cp-zookeeper:7.5.0
@@ -37,6 +45,11 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./docker/postgres-init:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U policyflow -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
   # We'll create databases for each service via init script
   # But for simplicity, we'll let each service connect to the same postgres and use different schemas or databases.
@@ -56,9 +69,13 @@ services:
       SPRING_DATASOURCE_PASSWORD: policyflow123
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       SPRING_PROFILES_ACTIVE: default
+      <<: *otel-java
+      OTEL_SERVICE_NAME: customer-service
     depends_on:
-      - postgres
-      - kafka
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
 
   policy-service:
     build:
@@ -71,9 +88,13 @@ services:
       SPRING_DATASOURCE_PASSWORD: policyflow123
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       SPRING_PROFILES_ACTIVE: default
+      <<: *otel-java
+      OTEL_SERVICE_NAME: policy-service
     depends_on:
-      - postgres
-      - kafka
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
 
   rating-service:
     build:
@@ -88,10 +109,15 @@ services:
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
       SPRING_PROFILES_ACTIVE: default
+      <<: *otel-java
+      OTEL_SERVICE_NAME: rating-service
     depends_on:
-      - postgres
-      - kafka
-      - redis
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+      redis:
+        condition: service_started
 
   claims-service:
     build:
@@ -104,15 +130,22 @@ services:
       SPRING_DATASOURCE_PASSWORD: policyflow123
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       SPRING_PROFILES_ACTIVE: default
+      <<: *otel-java
+      OTEL_SERVICE_NAME: claims-service
     depends_on:
-      - postgres
-      - kafka
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
 
   api-gateway:
     build:
       context: ./services/api-gateway
     ports:
       - "8090:8090"
+    environment:
+      <<: *otel-java
+      OTEL_SERVICE_NAME: api-gateway
     depends_on:
       - customer-service
       - policy-service
@@ -124,5 +157,83 @@ services:
     ports:
       - "6379:6379"
 
+  risk-service:
+    build:
+      context: ./services/risk-service
+    ports:
+      - "8000:8000"
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    depends_on:
+      - kafka
+
+  # audit-service is behind a profile until its event-class imports are fixed (app-level).
+  # Start with: docker compose --profile audit up -d
+  audit-service:
+    profiles: ["audit"]
+    build:
+      context: ./services/audit-service
+    ports:
+      - "8084:8084"
+    environment:
+      <<: *otel-java
+      OTEL_SERVICE_NAME: audit-service
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/auditservice
+      SPRING_DATASOURCE_USERNAME: policyflow
+      SPRING_DATASOURCE_PASSWORD: policyflow123
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+
+  # ---- Observability ----
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"   # UI
+      - "4317:4317"     # OTLP gRPC
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=7d
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./observability/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+
+  kafka-exporter:
+    image: danielqsj/kafka-exporter:v1.8.0
+    command: ["--kafka.server=kafka:9092"]
+    ports:
+      - "9308:9308"
+    depends_on:
+      - kafka
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+      - jaeger
+
 volumes:
   postgres_data:
+  prometheus_data:
+  grafana_data:
