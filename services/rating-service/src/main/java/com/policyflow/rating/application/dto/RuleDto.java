@@ -32,7 +32,7 @@ public class RuleDto {
     private String actionExpression; // e.g., "REJECT" or "premium * 1.25"
 
     @NotNull(message = "Priority is required")
-    @Min(0, message = "Priority must be at least 0")
+    @Min(value = 0, message = "Priority must be at least 0")
     private Integer priority; // Lower numbers = higher priority
 
     private Boolean isActive = true;

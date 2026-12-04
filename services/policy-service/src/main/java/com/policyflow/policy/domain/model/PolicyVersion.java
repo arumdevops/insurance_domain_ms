@@ -1,6 +1,7 @@
 package com.policyflow.policy.domain.model;
 
 import jakarta.persistence.*;
+import com.policyflow.policy.domain.model.Policy.PolicyStatus;
 import lombok.*;
 
 import java.math.BigDecimal;

@@ -11,6 +11,8 @@ services:
 
   kafka:
     image: confluentinc/cp-kafka:7.5.0
+    depends_on:
+      - zookeeper
     ports:
       - "29092:29092"
     environment:
@@ -83,8 +85,8 @@ services:
       SPRING_DATASOURCE_USERNAME: policyflow
       SPRING_DATASOURCE_PASSWORD: policyflow123
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      SPRING_REDIS_HOST: redis
-      SPRING_REDIS_PORT: 6379
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_PORT: 6379
       SPRING_PROFILES_ACTIVE: default
     depends_on:
       - postgres

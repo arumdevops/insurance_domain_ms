@@ -34,6 +34,7 @@ public class Customer {
     private LocalDate dateOfBirth;
 
     @Column(name = "address_json", columnDefinition = "JSONB")
+    @org.hibernate.annotations.ColumnTransformer(write = "?::jsonb")
     private String addressJson; // Stores address as JSON for flexibility
 
     @Column(name = "created_at", nullable = false, updatable = false)

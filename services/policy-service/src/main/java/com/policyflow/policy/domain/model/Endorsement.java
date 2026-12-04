@@ -27,7 +27,7 @@ public class Endorsement {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "version_id", nullable = false)
-    private PolicyVersion versionId;
+    private PolicyVersion version;
 
     @Column(nullable = false)
     @Enumerated(EnumType.STRING)

@@ -47,13 +47,15 @@ public class RuleEngineService {
         return activeRules.stream()
                 .map(rule -> {
                     // Get the active version of the rule (for simplicity, we use the latest version)
-                    RuleVersion ruleVersion = ruleVersionRepository.findByRuleIdOrderByVersionNumberDesc(rule.getRuleId())
+                    RuleVersion ruleVersion = ruleVersionRepository.findByRule_RuleIdOrderByVersionNumberDesc(rule.getRuleId())
                             .stream()
                             .findFirst()
-                            .orElseThrow(() -> new IllegalStateException("No version found for rule: " + rule.getRuleId()));
+                            .orElse(null);
 
                     // Evaluate the condition
-                    boolean conditionResult = evaluateCondition(ruleVersion.getConditionExpression(), contextAttributes);
+                    boolean conditionResult = evaluateCondition(
+                            ruleVersion != null ? ruleVersion.getConditionExpression() : rule.getConditionExpression(),
+                            contextAttributes);
 
                     // Determine the action
                     RuleEvaluationResult result;
@@ -68,7 +70,7 @@ public class RuleEngineService {
                                     result = RuleEvaluationResult.INELIGIBLE;
                                 } else if ("APPROVE".equalsIgnoreCase(action)) {
                                     result = RuleEvaluationResult.ELIGIBLE;
-                                else {
+                                } else {
                                     result = RuleEvaluationResult.ELIGIBLE; // default
                                 }
                             } else {

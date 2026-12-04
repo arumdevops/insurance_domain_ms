@@ -1,5 +1,6 @@
 package com.policyflow.rating.domain.event;
 
+import com.policyflow.rating.domain.model.Rule;
 import lombok.*;
 
 import java.time.Instant;
@@ -37,8 +38,8 @@ public class RuleUpdatedEvent {
                 .actionExpression(rule.getActionExpression())
                 .priority(rule.getPriority())
                 .isActive(rule.getIsActive())
-                .effectiveFrom(rule.getEffectiveFrom() != null ? rule.getEffectiveFrom().toInstant() : null)
-                .effectiveTo(rule.getEffectiveTo() != null ? rule.getEffectiveTo().toInstant() : null)
+                .effectiveFrom(rule.getEffectiveFrom() != null ? rule.getEffectiveFrom().toInstant(java.time.ZoneOffset.UTC) : null)
+                .effectiveTo(rule.getEffectiveTo() != null ? rule.getEffectiveTo().toInstant(java.time.ZoneOffset.UTC) : null)
                 .timestamp(Instant.now())
                 .correlationId(correlationId)
                 .build();

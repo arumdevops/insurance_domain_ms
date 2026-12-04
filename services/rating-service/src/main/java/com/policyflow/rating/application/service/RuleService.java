@@ -6,6 +6,8 @@ import com.policyflow.rating.domain.model.Rule;
 import com.policyflow.rating.domain.model.RuleVersion;
 import com.policyflow.rating.domain.repository.RuleRepository;
 import com.policyflow.rating.domain.repository.RuleVersionRepository;
+import com.policyflow.rating.application.mapper.RuleMapper;
+import com.policyflow.rating.application.mapper.RuleVersionMapper;
 import lombok.RequiredArgsConstructor;
 import org.mapstruct.*;
 import org.springframework.stereotype.Service;
@@ -50,7 +52,7 @@ public class RuleService {
                     // Update fields
                     existingRule.setRuleCode(ruleDto.getRuleCode());
                     existingRule.setDescription(ruleDto.getDescription());
-                    existingRule.setType(ruleDto.getType());
+                    existingRule.setType(Rule.RuleType.valueOf(ruleDto.getType()));
                     existingRule.setConditionExpression(ruleDto.getConditionExpression());
                     existingRule.setActionExpression(ruleDto.getActionExpression());
                     existingRule.setPriority(ruleDto.getPriority());
@@ -73,7 +75,6 @@ public class RuleService {
                 .orElseThrow(() -> new IllegalStateException("Rule not found"));
 
         RuleVersion ruleVersion = ruleVersionMapper.toEntity(ruleVersionDto);
-        ruleVersion.setRuleId(ruleId); // We'll set the rule reference via the entity's rule field
         // Actually, RuleVersion has a rule reference, not ruleId.
         // We need to set the rule. We'll fetch the rule and set it.
         Rule rule = ruleRepository.findById(ruleId)
@@ -85,7 +86,7 @@ public class RuleService {
     }
 
     public List<RuleVersionDto> getRuleVersions(UUID ruleId) {
-        return ruleVersionRepository.findByRuleIdOrderByVersionNumberDesc(ruleId)
+        return ruleVersionRepository.findByRule_RuleIdOrderByVersionNumberDesc(ruleId)
                 .stream()
                 .map(ruleVersionMapper::toDto)
                 .collect(Collectors.toList());

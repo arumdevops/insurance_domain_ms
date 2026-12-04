@@ -19,7 +19,7 @@ public class RuleVersionDto {
     private UUID ruleId;
 
     @NotNull(message = "Version number is required")
-    @Min(1, message = "Version number must be at least 1")
+    @Min(value = 1, message = "Version number must be at least 1")
     private Integer versionNumber;
 
     @NotBlank(message = "Condition expression is required")

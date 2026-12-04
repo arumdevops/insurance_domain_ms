@@ -10,6 +10,6 @@ import java.util.UUID;
 
 @Repository
 public interface RuleExecutionRepository extends JpaRepository<RuleExecution, UUID> {
-    List<RuleExecution> findByRuleId(UUID ruleId);
+    List<RuleExecution> findByRule_RuleId(UUID ruleId);
     List<RuleExecution> findByContextTypeAndContextId(String contextType, UUID contextId);
 }

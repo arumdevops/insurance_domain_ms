@@ -131,7 +131,7 @@ public class RuleController {
     @PostMapping("/evaluate/quote")
     public ResponseEntity<QuoteEvaluationResponse> evaluateQuote(
             @Valid @RequestBody QuoteEvaluationRequest request) {
-        QuoteEvaluationResult result = ruleEngineService.evaluateQuote(request.getQuoteId(), request.getAttributes());
+        RuleEngineService.QuoteEvaluationResult result = ruleEngineService.evaluateQuote(request.getQuoteId(), request.getAttributes());
         QuoteEvaluationResponse response = new QuoteEvaluationResponse();
         response.setDecision(result.getDecision());
         response.setPremiumAdjustmentFactor(result.getPremiumAdjustmentFactor());
