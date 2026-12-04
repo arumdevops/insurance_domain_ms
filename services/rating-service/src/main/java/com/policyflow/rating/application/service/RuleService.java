@@ -52,7 +52,7 @@ public class RuleService {
                     // Update fields
                     existingRule.setRuleCode(ruleDto.getRuleCode());
                     existingRule.setDescription(ruleDto.getDescription());
-                    existingRule.setType(ruleDto.getType());
+                    existingRule.setType(Rule.RuleType.valueOf(ruleDto.getType()));
                     existingRule.setConditionExpression(ruleDto.getConditionExpression());
                     existingRule.setActionExpression(ruleDto.getActionExpression());
                     existingRule.setPriority(ruleDto.getPriority());
