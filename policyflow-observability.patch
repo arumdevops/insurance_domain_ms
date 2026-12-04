@@ -1,0 +1,1008 @@
+diff --git a/docker-compose.yml b/docker-compose.yml
+index abb6d6e..542dc31 100644
+--- a/docker-compose.yml
++++ b/docker-compose.yml
+@@ -1,5 +1,14 @@
+ #version: '3.8'
+ 
++# OpenTelemetry Java agent settings shared by all JVM services (agent is baked into each image)
++x-otel-java: &otel-java
++  JAVA_TOOL_OPTIONS: "-javaagent:/otel/opentelemetry-javaagent.jar"
++  OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
++  OTEL_EXPORTER_OTLP_PROTOCOL: grpc
++  OTEL_METRICS_EXPORTER: none
++  OTEL_LOGS_EXPORTER: none
++  OTEL_PROPAGATORS: tracecontext,baggage
++
+ services:
+   zookeeper:
+     image: confluentinc/cp-zookeeper:7.5.0
+@@ -37,6 +46,11 @@ services:
+     volumes:
+       - postgres_data:/var/lib/postgresql/data
+       - ./docker/postgres-init:/docker-entrypoint-initdb.d
++    healthcheck:
++      test: ["CMD-SHELL", "pg_isready -U policyflow -d postgres"]
++      interval: 5s
++      timeout: 3s
++      retries: 20
+ 
+   # We'll create databases for each service via init script
+   # But for simplicity, we'll let each service connect to the same postgres and use different schemas or databases.
+@@ -56,9 +70,13 @@ services:
+       SPRING_DATASOURCE_PASSWORD: policyflow123
+       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+       SPRING_PROFILES_ACTIVE: default
++      <<: *otel-java
++      OTEL_SERVICE_NAME: customer-service
+     depends_on:
+-      - postgres
+-      - kafka
++      postgres:
++        condition: service_healthy
++      kafka:
++        condition: service_started
+ 
+   policy-service:
+     build:
+@@ -71,9 +89,13 @@ services:
+       SPRING_DATASOURCE_PASSWORD: policyflow123
+       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+       SPRING_PROFILES_ACTIVE: default
++      <<: *otel-java
++      OTEL_SERVICE_NAME: policy-service
+     depends_on:
+-      - postgres
+-      - kafka
++      postgres:
++        condition: service_healthy
++      kafka:
++        condition: service_started
+ 
+   rating-service:
+     build:
+@@ -88,10 +110,15 @@ services:
+       SPRING_DATA_REDIS_HOST: redis
+       SPRING_DATA_REDIS_PORT: 6379
+       SPRING_PROFILES_ACTIVE: default
++      <<: *otel-java
++      OTEL_SERVICE_NAME: rating-service
+     depends_on:
+-      - postgres
+-      - kafka
+-      - redis
++      postgres:
++        condition: service_healthy
++      kafka:
++        condition: service_started
++      redis:
++        condition: service_started
+ 
+   claims-service:
+     build:
+@@ -104,15 +131,22 @@ services:
+       SPRING_DATASOURCE_PASSWORD: policyflow123
+       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+       SPRING_PROFILES_ACTIVE: default
++      <<: *otel-java
++      OTEL_SERVICE_NAME: claims-service
+     depends_on:
+-      - postgres
+-      - kafka
++      postgres:
++        condition: service_healthy
++      kafka:
++        condition: service_started
+ 
+   api-gateway:
+     build:
+       context: ./services/api-gateway
+     ports:
+       - "8090:8090"
++    environment:
++      <<: *otel-java
++      OTEL_SERVICE_NAME: api-gateway
+     depends_on:
+       - customer-service
+       - policy-service
+@@ -124,5 +158,83 @@ services:
+     ports:
+       - "6379:6379"
+ 
++  risk-service:
++    build:
++      context: ./services/risk-service
++    ports:
++      - "8000:8000"
++    environment:
++      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
++    depends_on:
++      - kafka
++
++  # audit-service is behind a profile until its event-class imports are fixed (app-level).
++  # Start with: docker compose --profile audit up -d
++  audit-service:
++    profiles: ["audit"]
++    build:
++      context: ./services/audit-service
++    ports:
++      - "8084:8084"
++    environment:
++      <<: *otel-java
++      OTEL_SERVICE_NAME: audit-service
++      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/auditservice
++      SPRING_DATASOURCE_USERNAME: policyflow
++      SPRING_DATASOURCE_PASSWORD: policyflow123
++      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
++    depends_on:
++      postgres:
++        condition: service_healthy
++      kafka:
++        condition: service_started
++
++  # ---- Observability ----
++  jaeger:
++    image: jaegertracing/all-in-one:1.62.0
++    environment:
++      COLLECTOR_OTLP_ENABLED: "true"
++    ports:
++      - "16686:16686"   # UI
++      - "4317:4317"     # OTLP gRPC
++
++  prometheus:
++    image: prom/prometheus:v2.54.1
++    command:
++      - --config.file=/etc/prometheus/prometheus.yml
++      - --storage.tsdb.retention.time=7d
++    ports:
++      - "9090:9090"
++    volumes:
++      - ./observability/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
++      - ./observability/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
++      - prometheus_data:/prometheus
++
++  kafka-exporter:
++    image: danielqsj/kafka-exporter:v1.8.0
++    command: ["--kafka.server=kafka:9092"]
++    ports:
++      - "9308:9308"
++    depends_on:
++      - kafka
++
++  grafana:
++    image: grafana/grafana:11.2.0
++    environment:
++      GF_SECURITY_ADMIN_USER: admin
++      GF_SECURITY_ADMIN_PASSWORD: admin
++      GF_AUTH_ANONYMOUS_ENABLED: "false"
++    ports:
++      - "3000:3000"
++    volumes:
++      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
++      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
++      - grafana_data:/var/lib/grafana
++    depends_on:
++      - prometheus
++      - jaeger
++
+ volumes:
+   postgres_data:
++  prometheus_data:
++  grafana_data:
+diff --git a/observability/grafana/dashboards/policyflow-overview.json b/observability/grafana/dashboards/policyflow-overview.json
+new file mode 100644
+index 0000000..e7fbc60
+--- /dev/null
++++ b/observability/grafana/dashboards/policyflow-overview.json
+@@ -0,0 +1,206 @@
++{
++  "uid": "policyflow-overview",
++  "title": "PolicyFlow Overview",
++  "schemaVersion": 39,
++  "version": 1,
++  "refresh": "15s",
++  "time": {
++    "from": "now-30m",
++    "to": "now"
++  },
++  "tags": [
++    "policyflow"
++  ],
++  "panels": [
++    {
++      "id": 1,
++      "title": "Targets up",
++      "type": "stat",
++      "gridPos": {
++        "x": 0,
++        "y": 0,
++        "w": 24,
++        "h": 5
++      },
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "targets": [
++        {
++          "expr": "up{job!=\"prometheus\"}",
++          "legendFormat": "{{job}} {{instance}}",
++          "refId": "A"
++        }
++      ],
++      "fieldConfig": {
++        "defaults": {},
++        "overrides": []
++      }
++    },
++    {
++      "id": 2,
++      "title": "Request rate (req/s)",
++      "type": "timeseries",
++      "gridPos": {
++        "x": 0,
++        "y": 5,
++        "w": 12,
++        "h": 8
++      },
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "targets": [
++        {
++          "expr": "sum by (application) (rate(http_server_requests_seconds_count[1m]))",
++          "legendFormat": "{{application}}",
++          "refId": "A"
++        }
++      ],
++      "fieldConfig": {
++        "defaults": {
++          "unit": "reqps"
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 3,
++      "title": "5xx error ratio",
++      "type": "timeseries",
++      "gridPos": {
++        "x": 12,
++        "y": 5,
++        "w": 12,
++        "h": 8
++      },
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "targets": [
++        {
++          "expr": "sum by (application) (rate(http_server_requests_seconds_count{status=~\"5..\"}[5m])) / sum by (application) (rate(http_server_requests_seconds_count[5m]))",
++          "legendFormat": "{{application}}",
++          "refId": "A"
++        }
++      ],
++      "fieldConfig": {
++        "defaults": {
++          "unit": "percentunit"
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 4,
++      "title": "p95 latency",
++      "type": "timeseries",
++      "gridPos": {
++        "x": 0,
++        "y": 13,
++        "w": 12,
++        "h": 8
++      },
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "targets": [
++        {
++          "expr": "histogram_quantile(0.95, sum by (application, le) (rate(http_server_requests_seconds_bucket[5m])))",
++          "legendFormat": "{{application}}",
++          "refId": "A"
++        }
++      ],
++      "fieldConfig": {
++        "defaults": {
++          "unit": "s"
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 5,
++      "title": "JVM heap used",
++      "type": "timeseries",
++      "gridPos": {
++        "x": 12,
++        "y": 13,
++        "w": 12,
++        "h": 8
++      },
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "targets": [
++        {
++          "expr": "sum by (application) (jvm_memory_used_bytes{area=\"heap\"})",
++          "legendFormat": "{{application}}",
++          "refId": "A"
++        }
++      ],
++      "fieldConfig": {
++        "defaults": {
++          "unit": "bytes"
++        },
++        "overrides": []
++      }
++    },
++    {
++      "id": 6,
++      "title": "Kafka consumer lag",
++      "type": "timeseries",
++      "gridPos": {
++        "x": 0,
++        "y": 21,
++        "w": 12,
++        "h": 8
++      },
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "targets": [
++        {
++          "expr": "sum by (consumergroup, topic) (kafka_consumergroup_lag)",
++          "legendFormat": "{{consumergroup}} / {{topic}}",
++          "refId": "A"
++        }
++      ],
++      "fieldConfig": {
++        "defaults": {},
++        "overrides": []
++      }
++    },
++    {
++      "id": 7,
++      "title": "Hikari active connections",
++      "type": "timeseries",
++      "gridPos": {
++        "x": 12,
++        "y": 21,
++        "w": 12,
++        "h": 8
++      },
++      "datasource": {
++        "type": "prometheus",
++        "uid": "prometheus"
++      },
++      "targets": [
++        {
++          "expr": "hikaricp_connections_active",
++          "legendFormat": "{{application}}",
++          "refId": "A"
++        }
++      ],
++      "fieldConfig": {
++        "defaults": {},
++        "overrides": []
++      }
++    }
++  ]
++}
+\ No newline at end of file
+diff --git a/observability/grafana/provisioning/dashboards/dashboards.yml b/observability/grafana/provisioning/dashboards/dashboards.yml
+new file mode 100644
+index 0000000..2e24731
+--- /dev/null
++++ b/observability/grafana/provisioning/dashboards/dashboards.yml
+@@ -0,0 +1,8 @@
++apiVersion: 1
++providers:
++  - name: PolicyFlow
++    type: file
++    disableDeletion: false
++    updateIntervalSeconds: 30
++    options:
++      path: /var/lib/grafana/dashboards
+diff --git a/observability/grafana/provisioning/datasources/datasources.yml b/observability/grafana/provisioning/datasources/datasources.yml
+new file mode 100644
+index 0000000..a2da6f7
+--- /dev/null
++++ b/observability/grafana/provisioning/datasources/datasources.yml
+@@ -0,0 +1,13 @@
++apiVersion: 1
++datasources:
++  - name: Prometheus
++    uid: prometheus
++    type: prometheus
++    access: proxy
++    url: http://prometheus:9090
++    isDefault: true
++  - name: Jaeger
++    uid: jaeger
++    type: jaeger
++    access: proxy
++    url: http://jaeger:16686
+diff --git a/observability/prometheus/alerts.yml b/observability/prometheus/alerts.yml
+new file mode 100644
+index 0000000..5b4bee2
+--- /dev/null
++++ b/observability/prometheus/alerts.yml
+@@ -0,0 +1,33 @@
++groups:
++  - name: policyflow
++    rules:
++      - alert: ServiceDown
++        expr: up{job!="prometheus"} == 0
++        for: 1m
++        labels: {severity: critical}
++        annotations:
++          summary: "{{ $labels.instance }} ({{ $labels.job }}) is down"
++
++      - alert: High5xxRate
++        expr: |
++          sum by (application) (rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
++            / sum by (application) (rate(http_server_requests_seconds_count[5m])) > 0.05
++        for: 2m
++        labels: {severity: warning}
++        annotations:
++          summary: "{{ $labels.application }} 5xx ratio above 5%"
++
++      - alert: HighP95Latency
++        expr: |
++          histogram_quantile(0.95, sum by (application, le) (rate(http_server_requests_seconds_bucket[5m]))) > 1
++        for: 5m
++        labels: {severity: warning}
++        annotations:
++          summary: "{{ $labels.application }} p95 latency above 1s"
++
++      - alert: KafkaConsumerLag
++        expr: sum by (consumergroup, topic) (kafka_consumergroup_lag) > 100
++        for: 5m
++        labels: {severity: warning}
++        annotations:
++          summary: "Consumer group {{ $labels.consumergroup }} lagging on {{ $labels.topic }}"
+diff --git a/observability/prometheus/prometheus.yml b/observability/prometheus/prometheus.yml
+new file mode 100644
+index 0000000..252efdb
+--- /dev/null
++++ b/observability/prometheus/prometheus.yml
+@@ -0,0 +1,30 @@
++global:
++  scrape_interval: 15s
++  evaluation_interval: 15s
++
++rule_files:
++  - /etc/prometheus/alerts.yml
++
++scrape_configs:
++  - job_name: policyflow-java
++    metrics_path: /api/actuator/prometheus
++    static_configs:
++      - targets: ['customer-service:8081', 'policy-service:8080', 'rating-service:8082', 'claims-service:8083', 'audit-service:8084']
++
++  - job_name: api-gateway
++    metrics_path: /actuator/prometheus
++    static_configs:
++      - targets: ['api-gateway:8090']
++
++  - job_name: risk-service
++    metrics_path: /metrics
++    static_configs:
++      - targets: ['risk-service:8000']
++
++  - job_name: kafka
++    static_configs:
++      - targets: ['kafka-exporter:9308']
++
++  - job_name: prometheus
++    static_configs:
++      - targets: ['localhost:9090']
+diff --git a/services/api-gateway/Dockerfile b/services/api-gateway/Dockerfile
+index 2857606..2c66a41 100644
+--- a/services/api-gateway/Dockerfile
++++ b/services/api-gateway/Dockerfile
+@@ -11,6 +11,9 @@ FROM eclipse-temurin:21-jre-alpine
+ WORKDIR /app
+ COPY --from=build /app/target/*.jar app.jar
+ 
++# OpenTelemetry Java agent (enabled via JAVA_TOOL_OPTIONS in docker-compose)
++ADD --chmod=644 https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v2.10.0/opentelemetry-javaagent.jar /otel/opentelemetry-javaagent.jar
++
+ # Create non-root user
+ RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+ USER appuser:appgroup
+diff --git a/services/api-gateway/pom.xml b/services/api-gateway/pom.xml
+index 55a11cd..cfaf974 100644
+--- a/services/api-gateway/pom.xml
++++ b/services/api-gateway/pom.xml
+@@ -41,6 +41,10 @@
+             <groupId>org.springframework.boot</groupId>
+             <artifactId>spring-boot-starter-actuator</artifactId>
+         </dependency>
++        <dependency>
++            <groupId>io.micrometer</groupId>
++            <artifactId>micrometer-registry-prometheus</artifactId>
++        </dependency>
+     </dependencies>
+ 
+     <build>
+diff --git a/services/api-gateway/src/main/resources/application.yml b/services/api-gateway/src/main/resources/application.yml
+index 09af5e9..6daebf5 100644
+--- a/services/api-gateway/src/main/resources/application.yml
++++ b/services/api-gateway/src/main/resources/application.yml
+@@ -34,9 +34,25 @@ spring:
+             - Path=/api/claims,/api/claims/**
+           filters:
+             - RewritePath=/api/(?<rest>.*), /api/api/v1/$\{rest}
++        - id: audit
++          uri: http://audit-service:8084
++          predicates:
++            - Path=/api/audit,/api/audit/**
++          filters:
++            - RewritePath=/api/(?<rest>.*), /api/api/v1/$\{rest}
+ 
+ management:
+   endpoints:
+     web:
+       exposure:
+-        include: health,info
++        include: health,info,metrics,prometheus
++  prometheus:
++    metrics:
++      export:
++        enabled: true
++  metrics:
++    tags:
++      application: ${spring.application.name}
++    distribution:
++      percentiles-histogram:
++        http.server.requests: true
+diff --git a/services/audit-service/Dockerfile b/services/audit-service/Dockerfile
+new file mode 100644
+index 0000000..5b9cfb4
+--- /dev/null
++++ b/services/audit-service/Dockerfile
+@@ -0,0 +1,29 @@
++# Multi-stage build
++# Stage 1: Build
++FROM maven:3.9-eclipse-temurin-21-alpine AS build
++WORKDIR /app
++COPY pom.xml .
++COPY src ./src
++RUN mvn clean package -DskipTests
++
++# Stage 2: Runtime
++FROM eclipse-temurin:21-jre-alpine
++WORKDIR /app
++COPY --from=build /app/target/*.jar app.jar
++
++# OpenTelemetry Java agent (enabled via JAVA_TOOL_OPTIONS in docker-compose)
++ADD --chmod=644 https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v2.10.0/opentelemetry-javaagent.jar /otel/opentelemetry-javaagent.jar
++
++# Create non-root user
++RUN addgroup -S appgroup && adduser -S appuser -G appgroup
++USER appuser:appgroup
++
++# Expose port
++EXPOSE 8084
++
++# Health check
++HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
++  CMD wget --no-verbose --tries=1 --spider http://localhost:8084/api/actuator/health || exit 1
++
++# Entry point
++ENTRYPOINT ["java","-jar","/app/app.jar"]
+\ No newline at end of file
+diff --git a/services/audit-service/pom.xml b/services/audit-service/pom.xml
+index 217173b..82a1028 100644
+--- a/services/audit-service/pom.xml
++++ b/services/audit-service/pom.xml
+@@ -55,18 +55,22 @@
+             <groupId>org.springframework.boot</groupId>
+             <artifactId>spring-boot-starter-actuator</artifactId>
+         </dependency>
++        <dependency>
++            <groupId>io.micrometer</groupId>
++            <artifactId>micrometer-registry-prometheus</artifactId>
++        </dependency>
+ 
+-        <!-- Spring Boot Starter Kafka -->
++        <!-- Spring for Apache Kafka -->
+         <dependency>
+             <groupId>org.springframework.boot</groupId>
+-            <artifactId>spring-boot-starter-kafka</artifactId>
++            <artifactId>spring-kafka</artifactId>
+         </dependency>
+ 
+         <!-- Resilience4j -->
+         <dependency>
+             <groupId>io.github.resilience4j</groupId>
+-            <artifactId>resilience4j-spring-boot2</artifactId>
+-            <version>2.0.2</version>
++            <artifactId>resilience4j-spring-boot3</artifactId>
++            <version>2.2.0</version>
+         </dependency>
+ 
+         <!-- Lombok -->
+@@ -126,4 +130,34 @@
+                     <excludes>
+                         <exclude>
+                             <groupId>org.projectlombok</groupId>
+-                            <artifactId>lombok
+\ No newline at end of file
++                            <artifactId>lombok</artifactId>
++                        </exclude>
++                    </excludes>
++                </configuration>
++            </plugin>
++
++            <!-- Compiler Plugin for MapStruct and Lombok -->
++            <plugin>
++                <groupId>org.apache.maven.plugins</groupId>
++                <artifactId>maven-compiler-plugin</artifactId>
++                <version>3.11.0</version>
++                <configuration>
++                    <source>${java.version}</source>
++                    <target>${java.version}</target>
++                    <annotationProcessorPaths>
++                        <path>
++                            <groupId>org.projectlombok</groupId>
++                            <artifactId>lombok</artifactId>
++                            <version>${lombok.version}</version>
++                        </path>
++                        <path>
++                            <groupId>org.mapstruct</groupId>
++                            <artifactId>mapstruct-processor</artifactId>
++                            <version>${mapstruct.version}</version>
++                        </path>
++                    </annotationProcessorPaths>
++                </configuration>
++            </plugin>
++        </plugins>
++    </build>
++</project>
+\ No newline at end of file
+diff --git a/services/audit-service/src/main/resources/application.yml b/services/audit-service/src/main/resources/application.yml
+new file mode 100644
+index 0000000..3f8b068
+--- /dev/null
++++ b/services/audit-service/src/main/resources/application.yml
+@@ -0,0 +1,57 @@
++spring:
++  application:
++    name: audit-service
++  datasource:
++    url: jdbc:postgresql://postgres:5432/auditservice
++    username: policyflow
++    password: policyflow123
++    hikari:
++      connectionTimeout: 30000
++      maximumPoolSize: 10
++  jpa:
++    hibernate:
++      ddl-auto: update
++    show-sql: false
++    properties:
++      hibernate:
++        dialect: org.hibernate.dialect.PostgreSQLDialect
++  kafka:
++    bootstrap-servers: kafka:9092
++    consumer:
++      group-id: audit-service
++      auto-offset-reset: earliest
++      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
++      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
++
++server:
++  port: 8084
++  servlet:
++    context-path: /api
++
++logging:
++  pattern:
++    level: "%5p [%X{correlationId:-}]"
++  level:
++    root: INFO
++    com.policyflow: DEBUG
++    org.hibernate: ERROR
++
++management:
++  endpoints:
++    web:
++      base-path: /actuator
++      exposure:
++        include: health,info,metrics,prometheus
++  endpoint:
++    health:
++      show-details: always
++  prometheus:
++    metrics:
++      export:
++        enabled: true
++  metrics:
++    tags:
++      application: ${spring.application.name}
++    distribution:
++      percentiles-histogram:
++        http.server.requests: true
+diff --git a/services/claims-service/Dockerfile b/services/claims-service/Dockerfile
+index fde81b8..1331cb8 100644
+--- a/services/claims-service/Dockerfile
++++ b/services/claims-service/Dockerfile
+@@ -11,6 +11,9 @@ FROM eclipse-temurin:21-jre-alpine
+ WORKDIR /app
+ COPY --from=build /app/target/*.jar app.jar
+ 
++# OpenTelemetry Java agent (enabled via JAVA_TOOL_OPTIONS in docker-compose)
++ADD --chmod=644 https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v2.10.0/opentelemetry-javaagent.jar /otel/opentelemetry-javaagent.jar
++
+ # Create non-root user
+ RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+ USER appuser:appgroup
+diff --git a/services/claims-service/pom.xml b/services/claims-service/pom.xml
+index cc6a753..808b0cd 100644
+--- a/services/claims-service/pom.xml
++++ b/services/claims-service/pom.xml
+@@ -55,6 +55,10 @@
+             <groupId>org.springframework.boot</groupId>
+             <artifactId>spring-boot-starter-actuator</artifactId>
+         </dependency>
++        <dependency>
++            <groupId>io.micrometer</groupId>
++            <artifactId>micrometer-registry-prometheus</artifactId>
++        </dependency>
+ 
+         <!-- Spring Boot Starter Kafka -->
+         <dependency>
+diff --git a/services/claims-service/src/main/resources/application.yml b/services/claims-service/src/main/resources/application.yml
+index 69f6e5d..62144e5 100644
+--- a/services/claims-service/src/main/resources/application.yml
++++ b/services/claims-service/src/main/resources/application.yml
+@@ -55,10 +55,16 @@ management:
+     health:
+       show-details: always
+       show-components: always
+-  metrics:
+-    export:
+-      prometheus:
++  prometheus:
++    metrics:
++      export:
+         enabled: true
++  metrics:
++    tags:
++      application: ${spring.application.name}
++    distribution:
++      percentiles-histogram:
++        http.server.requests: true
+   tracing:
+     sampling:
+       probability: 1.0
+\ No newline at end of file
+diff --git a/services/customer-service/Dockerfile b/services/customer-service/Dockerfile
+index 4258983..3c8cdab 100644
+--- a/services/customer-service/Dockerfile
++++ b/services/customer-service/Dockerfile
+@@ -11,6 +11,9 @@ FROM eclipse-temurin:21-jre-alpine
+ WORKDIR /app
+ COPY --from=build /app/target/*.jar app.jar
+ 
++# OpenTelemetry Java agent (enabled via JAVA_TOOL_OPTIONS in docker-compose)
++ADD --chmod=644 https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v2.10.0/opentelemetry-javaagent.jar /otel/opentelemetry-javaagent.jar
++
+ # Create non-root user
+ RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+ USER appuser:appgroup
+diff --git a/services/customer-service/pom.xml b/services/customer-service/pom.xml
+index 2a76a72..37d7abd 100644
+--- a/services/customer-service/pom.xml
++++ b/services/customer-service/pom.xml
+@@ -55,6 +55,10 @@
+             <groupId>org.springframework.boot</groupId>
+             <artifactId>spring-boot-starter-actuator</artifactId>
+         </dependency>
++        <dependency>
++            <groupId>io.micrometer</groupId>
++            <artifactId>micrometer-registry-prometheus</artifactId>
++        </dependency>
+ 
+         <!-- Spring Boot Starter Kafka -->
+         <dependency>
+diff --git a/services/customer-service/src/main/resources/application.yml b/services/customer-service/src/main/resources/application.yml
+index 0ed87c3..b2d0e91 100644
+--- a/services/customer-service/src/main/resources/application.yml
++++ b/services/customer-service/src/main/resources/application.yml
+@@ -58,10 +58,16 @@ management:
+     health:
+       show-details: always
+       show-components: always
+-  metrics:
+-    export:
+-      prometheus:
++  prometheus:
++    metrics:
++      export:
+         enabled: true
++  metrics:
++    tags:
++      application: ${spring.application.name}
++    distribution:
++      percentiles-histogram:
++        http.server.requests: true
+   tracing:
+     sampling:
+       probability: 1.0
+\ No newline at end of file
+diff --git a/services/policy-service/Dockerfile b/services/policy-service/Dockerfile
+index 0fa998b..ef927a0 100644
+--- a/services/policy-service/Dockerfile
++++ b/services/policy-service/Dockerfile
+@@ -11,6 +11,9 @@ FROM eclipse-temurin:21-jre-alpine
+ WORKDIR /app
+ COPY --from=build /app/target/*.jar app.jar
+ 
++# OpenTelemetry Java agent (enabled via JAVA_TOOL_OPTIONS in docker-compose)
++ADD --chmod=644 https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v2.10.0/opentelemetry-javaagent.jar /otel/opentelemetry-javaagent.jar
++
+ # Create non-root user
+ RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+ USER appuser:appgroup
+diff --git a/services/policy-service/pom.xml b/services/policy-service/pom.xml
+index 9bf036e..2f4478d 100644
+--- a/services/policy-service/pom.xml
++++ b/services/policy-service/pom.xml
+@@ -55,6 +55,10 @@
+             <groupId>org.springframework.boot</groupId>
+             <artifactId>spring-boot-starter-actuator</artifactId>
+         </dependency>
++        <dependency>
++            <groupId>io.micrometer</groupId>
++            <artifactId>micrometer-registry-prometheus</artifactId>
++        </dependency>
+ 
+         <!-- Spring Boot Starter Kafka -->
+         <dependency>
+diff --git a/services/policy-service/src/main/resources/application.yml b/services/policy-service/src/main/resources/application.yml
+index 7982add..dc2e95d 100644
+--- a/services/policy-service/src/main/resources/application.yml
++++ b/services/policy-service/src/main/resources/application.yml
+@@ -55,10 +55,16 @@ management:
+     health:
+       show-details: always
+       show-components: always
+-  metrics:
+-    export:
+-      prometheus:
++  prometheus:
++    metrics:
++      export:
+         enabled: true
++  metrics:
++    tags:
++      application: ${spring.application.name}
++    distribution:
++      percentiles-histogram:
++        http.server.requests: true
+   tracing:
+     sampling:
+       probability: 1.0
+\ No newline at end of file
+diff --git a/services/rating-service/Dockerfile b/services/rating-service/Dockerfile
+index 59b2f56..a68e0a4 100644
+--- a/services/rating-service/Dockerfile
++++ b/services/rating-service/Dockerfile
+@@ -11,6 +11,9 @@ FROM eclipse-temurin:21-jre-alpine
+ WORKDIR /app
+ COPY --from=build /app/target/*.jar app.jar
+ 
++# OpenTelemetry Java agent (enabled via JAVA_TOOL_OPTIONS in docker-compose)
++ADD --chmod=644 https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v2.10.0/opentelemetry-javaagent.jar /otel/opentelemetry-javaagent.jar
++
+ # Create non-root user
+ RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+ USER appuser:appgroup
+diff --git a/services/rating-service/pom.xml b/services/rating-service/pom.xml
+index 09d7e93..d12670a 100644
+--- a/services/rating-service/pom.xml
++++ b/services/rating-service/pom.xml
+@@ -61,6 +61,10 @@
+             <groupId>org.springframework.boot</groupId>
+             <artifactId>spring-boot-starter-actuator</artifactId>
+         </dependency>
++        <dependency>
++            <groupId>io.micrometer</groupId>
++            <artifactId>micrometer-registry-prometheus</artifactId>
++        </dependency>
+ 
+         <!-- Spring Boot Starter Kafka -->
+         <dependency>
+diff --git a/services/rating-service/src/main/resources/application.yml b/services/rating-service/src/main/resources/application.yml
+index 1464783..ece0281 100644
+--- a/services/rating-service/src/main/resources/application.yml
++++ b/services/rating-service/src/main/resources/application.yml
+@@ -59,10 +59,16 @@ management:
+     health:
+       show-details: always
+       show-components: always
+-  metrics:
+-    export:
+-      prometheus:
++  prometheus:
++    metrics:
++      export:
+         enabled: true
++  metrics:
++    tags:
++      application: ${spring.application.name}
++    distribution:
++      percentiles-histogram:
++        http.server.requests: true
+   tracing:
+     sampling:
+       probability: 1.0
+\ No newline at end of file
+diff --git a/services/risk-service/requirements.txt b/services/risk-service/requirements.txt
+index 0deb7db..777b477 100644
+--- a/services/risk-service/requirements.txt
++++ b/services/risk-service/requirements.txt
+@@ -1,4 +1,5 @@
+ fastapi==0.104.1
+ uvicorn[standard]==0.27.0
+ confluent-kafka==2.4.0
+-pydantic==2.7.1
+\ No newline at end of file
++pydantic==2.7.1
++prometheus-fastapi-instrumentator==6.1.0
+diff --git a/services/risk-service/src/main/python/app/main.py b/services/risk-service/src/main/python/app/main.py
+index e772099..c54a5ce 100644
+--- a/services/risk-service/src/main/python/app/main.py
++++ b/services/risk-service/src/main/python/app/main.py
+@@ -7,12 +7,14 @@ import os
+ import uuid
+ from datetime import datetime
+ from confluent_kafka import Producer, Consumer, KafkaError
++from prometheus_fastapi_instrumentator import Instrumentator
+ 
+ # Configure logging
+ logging.basicConfig(level=logging.INFO)
+ logger = logging.getLogger(__name__)
+ 
+ app = FastAPI(title="Risk/Fraud Service", version="0.1.0")
++Instrumentator().instrument(app).expose(app, endpoint="/metrics")
+ 
+ # Kafka configuration
+ KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
+diff --git a/testscript/observability-test.sh b/testscript/observability-test.sh
+new file mode 100755
+index 0000000..b3cf684
+--- /dev/null
++++ b/testscript/observability-test.sh
+@@ -0,0 +1,15 @@
++#!/usr/bin/env bash
++# Checks that Prometheus scrapes every target and Grafana/Jaeger are up. Local POC only.
++P=http://localhost:9090; PASS=0; FAIL=0
++ok()  { echo "PASS  $1"; PASS=$((PASS+1)); }
++bad() { echo "FAIL  $1"; FAIL=$((FAIL+1)); }
++
++TARGETS=$(curl -s -m 10 "$P/api/v1/targets") || { echo "Prometheus unreachable"; exit 1; }
++for job in policyflow-java api-gateway risk-service kafka; do
++  up=$(echo "$TARGETS" | python3 -c "import sys,json;d=json.load(sys.stdin)['data']['activeTargets'];print(sum(1 for t in d if t['labels']['job']=='$job' and t['health']=='up'))")
++  [[ $up -ge 1 ]] && ok "$job targets up ($up)" || bad "$job has no healthy targets"
++done
++curl -s -m 5 -o /dev/null -w '%{http_code}' localhost:3000/api/health | grep -q 200 && ok "grafana health" || bad "grafana health"
++curl -s -m 5 -o /dev/null -w '%{http_code}' localhost:16686/ | grep -q 200 && ok "jaeger ui" || bad "jaeger ui"
++curl -s -m 10 "$P/api/v1/query?query=http_server_requests_seconds_count" | grep -q '"result":\[{' && ok "http_server_requests metrics present" || bad "no http_server_requests metrics yet (send some traffic first)"
++echo "passed=$PASS failed=$FAIL"; [[ $FAIL -eq 0 ]]
