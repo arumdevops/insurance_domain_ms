@@ -1,5 +1,6 @@
 package com.policyflow.claims.application.service;
 
+import com.policyflow.claims.infrastructure.web.CorrelationIdFilter;
 import com.policyflow.claims.application.dto.ClaimCreateDto;
 import com.policyflow.claims.application.dto.ClaimDto;
 import com.policyflow.claims.domain.model.Claim;
@@ -28,7 +29,7 @@ public class ClaimService {
         claim.setStatus(Claim.ClaimStatus.SUBMITTED);
         Claim savedClaim = claimRepository.save(claim);
         // Publish event
-        ClaimCreatedEvent event = ClaimCreatedEvent.from(savedClaim, UUID.randomUUID());
+        ClaimCreatedEvent event = ClaimCreatedEvent.from(savedClaim, CorrelationIdFilter.current());
         claimEventPublisher.publishClaimCreated(event);
         return claimMapper.toDto(savedClaim);
     }

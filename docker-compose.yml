@@ -108,6 +108,17 @@ services:
       - postgres
       - kafka
 
+  api-gateway:
+    build:
+      context: ./services/api-gateway
+    ports:
+      - "8090:8090"
+    depends_on:
+      - customer-service
+      - policy-service
+      - rating-service
+      - claims-service
+
   redis:
     image: redis:7-alpine
     ports:

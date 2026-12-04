@@ -39,6 +39,8 @@ server:
 
 # Logging
 logging:
+  pattern:
+    level: "%5p [%X{correlationId:-}]"
   level:
     root: INFO
     com.policyflow: DEBUG

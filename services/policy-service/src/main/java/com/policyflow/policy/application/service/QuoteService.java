@@ -1,5 +1,6 @@
 package com.policyflow.policy.application.service;
 
+import com.policyflow.policy.infrastructure.web.CorrelationIdFilter;
 import com.policyflow.policy.application.dto.QuoteDto;
 import com.policyflow.policy.application.dto.QuoteRequest;
 import com.policyflow.policy.domain.event.PolicyBoundEvent;
@@ -41,7 +42,7 @@ public class QuoteService {
         quote.setExpirationDate(request.expirationDate());
         quote.setStatus(QuoteStatus.QUOTED);
         Quote saved = quotes.save(quote);
-        events.publishQuoteCreated(QuoteCreatedEvent.from(saved, UUID.randomUUID()));
+        events.publishQuoteCreated(QuoteCreatedEvent.from(saved, CorrelationIdFilter.current()));
         return QuoteDto.from(saved);
     }
 
@@ -60,7 +61,7 @@ public class QuoteService {
         Quote quote = find(id);
         require(quote.getStatus() == QuoteStatus.UNDERWRITING, quote);
         quote.setStatus(QuoteStatus.APPROVED);
-        events.publishQuoteApproved(QuoteApprovedEvent.from(quote, UUID.randomUUID()));
+        events.publishQuoteApproved(QuoteApprovedEvent.from(quote, CorrelationIdFilter.current()));
         return QuoteDto.from(quote);
     }
 
@@ -83,7 +84,7 @@ public class QuoteService {
 
         quote.setPolicyId(savedPolicy.getPolicyId());
         quote.setStatus(QuoteStatus.BOUND);
-        events.publishPolicyBound(PolicyBoundEvent.from(savedPolicy, UUID.randomUUID()));
+        events.publishPolicyBound(PolicyBoundEvent.from(savedPolicy, CorrelationIdFilter.current()));
         return QuoteDto.from(quote);
     }
 
