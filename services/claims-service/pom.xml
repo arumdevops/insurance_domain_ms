@@ -16,7 +16,7 @@
     <artifactId>claims-service</artifactId>
     <version>0.0.1-SNAPSHOT</version>
     <name>claims-service</name>
-    <description>PolicyFlow Claims Service</description>
+    <description>PolicyFlow Rating &amp; Underwriting Service</description>
     <properties>
         <java.version>21</java.version>
         <spring-boot.version>3.2.0</spring-boot.version>
@@ -58,15 +58,15 @@
 
         <!-- Spring Boot Starter Kafka -->
         <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-kafka</artifactId>
+            <groupId>org.springframework.kafka</groupId>
+            <artifactId>spring-kafka</artifactId>
         </dependency>
 
         <!-- Resilience4j -->
         <dependency>
             <groupId>io.github.resilience4j</groupId>
-            <artifactId>resilience4j-spring-boot2</artifactId>
-            <version>2.0.2</version>
+            <artifactId>resilience4j-spring-boot3</artifactId>
+            <version>2.2.0</version>
         </dependency>
 
         <!-- Lombok -->
@@ -103,16 +103,16 @@
             </exclusions>
         </dependency>
 
-        <!-- Testcontainers for PostgreSQL and Kafka -->
+        <!-- Testcontainers for PostgreSQL and Redis -->
         <dependency>
             <groupId>org.testcontainers</groupId>
             <artifactId>postgresql</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
-            <groupId>org.testcontainers</groupId>
-            <artifactId>kafka</artifactId>
-            <scope>test</scope>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+            <version>2.3.0</version>
         </dependency>
     </dependencies>
 

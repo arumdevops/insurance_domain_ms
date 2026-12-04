@@ -21,11 +21,14 @@ public class ClaimCreateDto {
     private UUID customerId;
 
     @NotNull(message = "Incident date is required")
+    @PastOrPresent(message = "Incident date cannot be in the future")
     private LocalDate incidentDate;
 
+    @Size(max = 255, message = "Description must not exceed 255 characters")
     private String incidentDescription;
 
     @NotNull(message = "Claimed amount is required")
-    @Digits(integer = 10, fraction = 2, message = "Claimed amount must be a valid number")
+    @Positive(message = "Claimed amount must be positive")
+    @Digits(integer = 8, fraction = 2, message = "Claimed amount must be a valid number")
     private BigDecimal claimedAmount;
 }
