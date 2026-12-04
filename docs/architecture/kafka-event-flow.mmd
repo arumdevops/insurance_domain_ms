@@ -1,0 +1,78 @@
+flowchart TD
+    %% Services
+    CS[Customer Service] -->|CustomerCreatedEvent| Kafka[(Apache Kafka)]
+    CS -->|CustomerUpdatedEvent| Kafka
+    PS[Policy Service] -->|QuoteCreatedEvent| Kafka
+    PS -->|QuoteApprovedEvent| Kafka
+    PS -->|PolicyBoundEvent| Kafka
+    PS -->|PolicyActivatedEvent| Kafka
+    PS -->|PolicyEndorsedEvent| Kafka
+    PS -->|PolicyVersionCreatedEvent| Kafka
+    PS -->|PolicyCancelledEvent| Kafka
+    Claims[Claims Service] -->|ClaimCreatedEvent| Kafka
+    Claims -->|ClaimSubmittedEvent| Kafka
+    Claims -->|ClaimCoverageVerifiedEvent| Kafka
+    Claims -->|ClaimUnderReviewEvent| Kafka
+    Claims -->|ClaimApprovedEvent| Kafka
+    Claims -->|ClaimRejectedEvent| Kafka
+    Claims -->|ClaimSettledEvent| Kafka
+    RS[Risk/Fraud Service] -->|RiskEvaluatedEvent| Kafka
+    AS[Audit Service] -->|AuditRecordCreatedEvent| Kafka
+
+    %% Topics
+    subgraph Kafka Topics
+        customer_events[customer.events]
+        policy_events[policy.events]
+        claim_events[claim.events]
+        risk_events[risk.events]
+        audit_events[audit.events]
+        dlq_topics[*.dlq]
+    end
+
+    %% Route events to topics
+    CustomerCreatedEvent -->|key: customerId| customer_events
+    CustomerUpdatedEvent -->|key: customerId| customer_events
+    QuoteCreatedEvent -->|key: quoteId| policy_events
+    QuoteApprovedEvent -->|key: quoteId| policy_events
+    PolicyBoundEvent -->|key: policyId| policy_events
+    PolicyActivatedEvent -->|key: policyId| policy_events
+    PolicyEndorsedEvent -->|key: policyId| policy_events
+    PolicyVersionCreatedEvent -->|key: policyId| policy_events
+    PolicyCancelledEvent -->|key: policyId| policy_events
+    ClaimCreatedEvent -->|key: claimId| claim_events
+    ClaimSubmittedEvent -->|key: claimId| claim_events
+    ClaimCoverageVerifiedEvent -->|key: claimId| claim_events
+    ClaimUnderReviewEvent -->|key: claimId| claim_events
+    ClaimApprovedEvent -->|key: claimId| claim_events
+    ClaimRejectedEvent -->|key: claimId| claim_events
+    ClaimSettledEvent -->|key: claimId| claim_events
+    RiskEvaluatedEvent -->|key: claimId| risk_events
+
+    %% Consumers
+    customer_events -->|Consumer Group: cs-audit| AS[Audit Service]
+    customer_events -->|Consumer Group: ps-customer-sync| PS[Policy Service]
+
+    policy_events -->|Consumer Group: as-audit| AS
+    policy_events -->|Consumer Group: claims-policy-validation| Claims
+    policy_events -->|Consumer Group: ru-policy-update| RU[Rating & Underwriting Service]
+
+    claim_events -->|Consumer Group: as-audit| AS
+    claim_events -->|Consumer Group: rs-risk-eval| RS
+    claim_events -->|Consumer Group: as-claim-sync| AS
+    claim_events -->|Consumer Group: dlq| DLQ[Dead Letter Processor]
+
+    risk_events -->|Consumer Group: as-audit| AS
+    risk_events -->|Consumer Group: claims-risk-update| Claims
+
+    %% DLQ
+    style DLQ fill:#f99,stroke:#333,stroke-width:2px
+    style customer_events fill:#bfb,stroke:#333,stroke-width:1px
+    style policy_events fill:#bfb,stroke:#333,stroke-width:1px
+    style claim_events fill:#bfb,stroke:#333,stroke-width:1px
+    style risk_events fill:#bfb,stroke:#333,stroke-width:1px
+    style audit_events fill:#bfb,stroke:#333,stroke-width:1px
+
+    classDef service fill:#f9f,stroke:#333,stroke-width:2px;
+    class CS,PS,Claims,RS,AS,RU service;
+    classDef topic fill:#bbf,stroke:#333,stroke-width:1px;
+    class customer_events,policy_events,claim_events,risk_events,audit_events topic;

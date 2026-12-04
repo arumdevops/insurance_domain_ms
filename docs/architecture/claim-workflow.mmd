@@ -1,0 +1,25 @@
+stateDiagram-v2
+    [*] --> SUBMITTED: FNOL Submitted
+    SUBMITTED --> VALIDATING: Validation Started
+    SUBMITTED --> REJECTED: Invalid FNOL (missing data)
+    VALIDATING --> COVERAGE_VERIFIED: Coverage Validated
+    VALIDATING --> REJECTED: Coverage Not Valid
+    COVERAGE_VERIFIED --> UNDER_REVIEW: Coverage Verified
+    COVERAGE_VERIFIED --> REJECTED: Fraud Detected (Auto)
+
+    %% Risk evaluation subprocess
+    [*] --> RISK_EVAL: Risk Evaluation Started
+    RISK_EVAL --> RISK_EVAL_DONE: Risk Score Calculated
+    RISK_EVAL_DONE --> UNDER_REVIEW: Risk Evaluation Complete
+
+    UNDER_REVIEW --> APPROVED: Adjuster Approves
+    UNDER_REVIEW --> REJECTED: Adjuster Rejects
+    UNDER_REVIEW --> SETTLED: Auto-settled (Low Risk, Small Amount)
+    APPROVED --> SETTLED: Settlement Processed
+    REJECTED --> [*]: Terminal State
+    SETTLED --> [*]: Terminal State
+
+    %% Note about risk levels
+    note right of RISK_EVAL
+        Risk Service returns:\n- LOW: Auto-processing allowed\n- MEDIUM: Standard processing\n- HIGH: Requires manual review
+    end

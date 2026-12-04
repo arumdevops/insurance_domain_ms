@@ -1,0 +1,224 @@
+classDiagram
+    %% Core Entities
+    class Customer {
+        +String customerId
+        +String firstName
+        +String lastName
+        +String email
+        +String phone
+        +LocalDate dateOfBirth
+        +Address address
+        +LocalDateTime createdAt
+        +LocalDateTime updatedAt
+    }
+
+    class Driver {
+        +String driverId
+        +String customerId
+        +String licenseNumber
+        +LocalDate licenseIssueDate
+        +LocalDate dateOfBirth
+        +String gender
+        +MaritalStatus maritalStatus
+        +LocalDateTime createdAt
+        +LocalDateTime updatedAt
+    }
+
+    class Vehicle {
+        +String vehicleId
+        +String customerId
+        +String vin
+        +String make
+        +String model
+        +Integer year
+        +String registrationNumber
+        +LocalDateTime createdAt
+        +LocalDateTime updatedAt
+    }
+
+    class Quote {
+        +String quoteId
+        +String customerId
+        +String policyId
+        +QuoteStatus status
+        +BigDecimal premiumAmount
+        +LocalDate effectiveDate
+        +LocalDate expirationDate
+        +LocalDateTime createdAt
+        +LocalDateTime updatedAt
+        +Integer version
+    }
+
+    class Policy {
+        +String policyId
+        +String customerId
+        +PolicyStatus status
+        +LocalDate effectiveDate
+        +LocalDate expirationDate
+        +BigDecimal premiumAmount
+        +LocalDateTime createdAt
+        +LocalDateTime updatedAt
+        +Integer version
+    }
+
+    class PolicyVersion {
+        +String versionId
+        +String policyId
+        +Integer versionNumber
+        +LocalDate effectiveFrom
+        +LocalDate effectiveTo
+        +PolicyStatus status
+        +BigDecimal premiumAmount
+        +LocalDateTime createdAt
+        +LocalDateTime updatedAt
+    }
+
+    class Endorsement {
+        +String endorsementId
+        +String policyId
+        +String versionId
+        +EndorsementType type
+        +String description
+        +BigDecimal premiumChange
+        +LocalDate effectiveDate
+        +LocalDateTime createdAt
+        +LocalDateTime updatedAt
+    }
+
+    class Claim {
+        +String claimId
+        +String policyId
+        +String customerId
+        +ClaimStatus status
+        +LocalDate incidentDate
+        +String incidentDescription
+        +BigDecimal claimedAmount
+        +BigDecimal settledAmount
+        +LocalDateTime createdAt
+        +LocalDateTime updatedAt
+        +Integer version
+    }
+
+    class RiskAssessment {
+        +String assessmentId
+        +String claimId
+        +BigDecimal riskScore
+        +RiskLevel riskLevel
+        +String modelVersion
+        +LocalDateTime assessedAt
+    }
+
+    class AuditEvent {
+        +String eventId
+        +String aggregateId
+        +String aggregateType
+        +String eventType
+        +Integer eventVersion
+        +String actor
+        +String correlationId
+        +JsonNode payload
+        +LocalDateTime timestamp
+    }
+
+    class Rule {
+        +String ruleId
+        +String ruleCode
+        +String description
+        +RuleType type
+        +String conditionExpression
+        +String actionExpression
+        +Integer priority
+        +Boolean isActive
+        +LocalDateTime effectiveFrom
+        +LocalDateTime effectiveTo
+        +LocalDateTime createdAt
+        +LocalDateTime updatedAt
+    }
+
+    class RuleVersion {
+        +String versionId
+        +String ruleId
+        +Integer versionNumber
+        +String conditionExpression
+        +String actionExpression
+        +LocalDateTime effectiveFrom
+        +LocalDateTime effectiveTo
+        +LocalDateTime createdAt
+    }
+
+    %% Relationships
+    Customer "1" --> "0..*" Driver : has
+    Customer "1" --> "0..*" Vehicle : owns
+    Customer "1" --> "0..*" Quote : requests
+    Customer "1" --> "0..*" Policy : holds
+    Customer "1" --> "0..*" Claim : files
+
+    Quote "1" --> "0..*" Policy : can become
+    Policy "1" --> "0..*" PolicyVersion : has versions
+    PolicyVersion "1" --> "0..*" Endorsement : has endorsements
+    Policy "1" --> "0..*" Claim : generates
+
+    Claim "1" --> "0..*" RiskAssessment : has risk assessment
+
+    Rule "1" --> "0..*" RuleVersion : has versions
+
+    %% Enums
+    enum QuoteStatus {
+        QUOTED
+        UNDERWRITING
+        APPROVED
+        REJECTED
+    }
+
+    enum PolicyStatus {
+        BOUND
+        ACTIVE
+        SUSPENDED
+        CANCELLED
+        EXPIRED
+        RENEWED
+    }
+
+    enum ClaimStatus {
+        SUBMITTED
+        VALIDATING
+        COVERAGE_VERIFIED
+        UNDER_REVIEW
+        APPROVED
+        REJECTED
+        SETTLED
+    }
+
+    enum RiskLevel {
+        LOW
+        MEDIUM
+        HIGH
+    }
+
+    enum EndorsementType {
+        DRIVER_ADDITION
+        DRIVER_REMOVAL
+        VEHICLE_ADDITION
+        VEHICLE_REMOVAL
+        COVERAGE_CHANGE
+        ADDRESS_CHANGE
+    }
+
+    enum MaritalStatus {
+        SINGLE
+        MARRIED
+        DIVORCED
+        WIDOWED
+    }
+
+    enum RuleType {
+        ELIGIBILITY
+        UNDERWRITING
+        PREMIUM_ADJUSTMENT
+        SURCHARGE
+    }
+
+    classDef entity fill:#f9f,stroke:#333,stroke-width:2px;
+    classDef enum fill:#ccf,stroke:#333,stroke-width:2px;
+    class Customer,Driver,Vehicle,Quote,Policy,PolicyVersion,Endorsement,Claim,RiskAssessment,AuditEvent,Rule,RuleVersion entity;
+    class QuoteStatus,PolicyStatus,ClaimStatus,RiskLevel,EndorsementType,MaritalStatus,RuleType enum;

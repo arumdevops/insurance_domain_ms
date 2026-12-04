@@ -1,0 +1,62 @@
+spring:
+  application:
+    name: claims-service
+  datasource:
+    url: jdbc:postgresql://postgres:5432/claimsservice
+    username: policyflow
+    password: policyflow123
+    hikari:
+      connectionTimeout: 30000
+      maximumPoolSize: 10
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+  kafka:
+    bootstrap-servers: kafka:9092
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+  # Actuator configuration
+  actuator:
+    endpoints:
+      web:
+        exposure:
+          include: health,info,metrics,prometheus
+    endpoint:
+      health:
+        show-details: always
+
+server:
+  port: 8083
+  servlet:
+    context-path: /api
+
+logging:
+  level:
+    root: INFO
+    com.policyflow: DEBUG
+    org.springframework.web: INFO
+    org.hibernate: ERROR
+
+management:
+  endpoints:
+    web:
+      base-path: /actuator
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      show-details: always
+      show-components: always
+  metrics:
+    export:
+      prometheus:
+        enabled: true
+  tracing:
+    sampling:
+      probability: 1.0

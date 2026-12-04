@@ -1,0 +1,86 @@
+sequenceDiagram
+    participant C as Customer
+    participant CS as Customer Service
+    participant PS as Policy Service
+    participant RU as Rating & Underwriting Service
+    participant Claims as Claims Service
+    participant RS as Risk/Fraud Service
+    participant AS as Audit Service
+    participant Kafka as Apache Kafka
+    participant DB as PostgreSQL
+
+    %% Quote Flow
+    C->>CS: POST /customers (Register)
+    CS-->>C: 201 Created (customerId)
+
+    C->>PS: POST /quotes (with customerId, vehicleInfo)
+    PS->>CS: GET /customers/{customerId} (Validate)
+    CS-->>PS: 200 OK (Customer data)
+    PS->>RU: POST /eligibility-check
+    RU->>PS: 200 OK (Eligible)
+    PS->>RU: POST /calculate-premium
+    RU->>PS: 200 OK (Premium amount)
+    PS-->>C: 201 Created (quoteId)
+    PS->>Kafka: Publish QuoteCreatedEvent
+    Kafka->>AS: Consume QuoteCreatedEvent
+    AS->>DB: Store Audit Record
+
+    %% Underwriting & Binding
+    C->>PS: POST /quotes/{quoteId}/bind
+    PS->>RU: POST /underwriting-decision
+    RU->>PS: 200 OK (Approved)
+    PS->>Kafka: Publish QuoteApprovedEvent
+    Kafka->>AS: Consume QuoteApprovedEvent
+    AS->>DB: Store Audit Record
+    PS->>Kafka: Publish PolicyBoundEvent
+    Kafka->>AS: Consume PolicyBoundEvent
+    AS->>DB: Store Audit Record
+
+    %% Policy Activation
+    C->>PS: POST /policies/{policyId}/activate
+    PS->>Kafka: Publish PolicyActivatedEvent
+    Kafka->>AS: Consume PolicyActivatedEvent
+    AS->>DB: Store Audit Record
+    PS-->>C: 200 OK (Policy Active)
+
+    %% Claim Flow
+    C->>Claims: POST /claims (FNOL)
+    Claims->>PS: GET /policies/{policyId} (Validate coverage)
+    PS-->>Claims: 200 OK (Policy active & valid)
+    Claims->>Kafka: Publish ClaimCreatedEvent
+    Kafka->>RS: Consume ClaimCreatedEvent
+    Kafka->>AS: Consume ClaimCreatedEvent
+    RS->>Claims: POST /risk-assessment/{claimId} (Callback or poll)
+    Claims-->>RS: 200 OK (Risk score: 0.87, Level: HIGH)
+    Claims->>Kafka: Publish ClaimRiskEvaluatedEvent
+    Kafka->>AS: Consume ClaimRiskEvaluatedEvent
+    AS->>DB: Store Audit Record
+    Claims->>Kafka: Publish ClaimUnderReviewEvent
+    Kafka->>AS: Consume ClaimUnderReviewEvent
+    AS->>DB: Store Audit Record
+
+    %% Manual Review (High Risk)
+    C->>Claims: GET /claims/{claimId} (Check status)
+    Claims-->>C: 200 OK (Status: UNDER_REVIEW)
+    %% Adjuster would review and approve/reject
+    Claims->>Kafka: Publish ClaimApprovedEvent
+    Kafka->>AS: Consume ClaimApprovedEvent
+    AS->>DB: Store Audit Record
+    Claims-->>C: 200 OK (Claim Approved)
+
+    %% Settlement
+    C->>Claims: POST /claims/{claimId}/settle
+    Claims->>Kafka: Publish ClaimSettledEvent
+    Kafka->>AS: Consume ClaimSettledEvent
+    AS->>DB: Store Audit Record
+    Claims-->>C: 200 OK (Settlement processed)
+
+    %% Policy Versioning (Endorsement)
+    C->>PS: POST /policies/{policyId}/endorsements
+    PS->>Kafka: Publish EndorsementCreatedEvent
+    Kafka->>AS: Consume EndorsementCreatedEvent
+    AS->>DB: Store Audit Record
+    PS->>Kafka: Publish PolicyVersionCreatedEvent
+    Kafka->>AS: Consume PolicyVersionCreatedEvent
+    AS->>DB: Store Audit Record
+    PS-->>C: 201 Created (New policy version)

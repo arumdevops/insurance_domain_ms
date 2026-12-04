@@ -1,0 +1,36 @@
+stateDiagram-v2
+    [*] --> QUOTED: Quote Created
+    QUOTED --> UNDERWRITING: Underwriting Started
+    QUOTED --> REJECTED: Auto-rejected by Rules
+    UNDERWRITING --> APPROVED: Underwriting Approved
+    UNDERWRITING --> REJECTED: Underwriting Rejected
+    APPROVED --> BOUND: Policy Bound (Premium Paid)
+    APPROVED --> CANCELLED: Cancelled Before Binding
+    BOUND --> ACTIVE: Policy Activated
+    BOUND --> CANCELLED: Cancelled Before Activation
+    ACTIVE --> SUSPENDED: Policy Suspended (Non-payment)
+    ACTIVE --> CANCELLED: Mid-term Cancellation
+    ACTIVE --> EXPIRED: Policy Expired (End of Term)
+    ACTIVE --> RENEWED: Policy Renewed
+    SUSPENDED --> ACTIVE: Policy Reinstated
+    SUSPENDED --> CANCELLED: Cancellation During Suspension
+    SUSPENDED --> EXPIRED: Expired During Suspension
+    CANCELLED --> [*]: Terminal State
+    EXPIRED --> [*]: Terminal State
+    RENEWED --> [*]: Terminal State (or new QUOTED for renewal quote)
+
+    %% Invalid transitions (would be rejected)
+    note right of QUOTED
+        Cannot go directly from QUOTED to ACTIVE
+        Must pass through UNDERWRITING -> APPROVED -> BOUND
+    end
+
+    note right of UNDERWRITING
+        Cannot go directly from UNDERWRITING to ACTIVE
+        Must be APPROVED first
+    end
+
+    note right of BOUND
+        Cannot go directly from BOUND to RENEWED
+        Must be ACTIVE first
+    end
