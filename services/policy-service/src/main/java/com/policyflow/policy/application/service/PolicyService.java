@@ -1,5 +1,6 @@
 package com.policyflow.policy.application.service;
 
+import com.policyflow.policy.infrastructure.web.CorrelationIdFilter;
 import com.policyflow.policy.application.dto.EndorsementDto;
 import com.policyflow.policy.application.dto.EndorsementRequest;
 import com.policyflow.policy.application.dto.PolicyDto;
@@ -42,7 +43,7 @@ public class PolicyService {
         Policy policy = find(id);
         require(policy.getStatus() == PolicyStatus.BOUND, policy);
         changeStatus(policy, PolicyStatus.ACTIVE);
-        events.publishPolicyActivated(PolicyActivatedEvent.from(policy, UUID.randomUUID()));
+        events.publishPolicyActivated(PolicyActivatedEvent.from(policy, CorrelationIdFilter.current()));
         return PolicyDto.from(policy);
     }
 
@@ -110,7 +111,7 @@ public class PolicyService {
         version.setStatus(policy.getStatus());
         version.setPremiumAmount(premium);
         PolicyVersion saved = versions.save(version);
-        events.publishPolicyVersionCreated(PolicyVersionCreatedEvent.from(saved, UUID.randomUUID()));
+        events.publishPolicyVersionCreated(PolicyVersionCreatedEvent.from(saved, CorrelationIdFilter.current()));
         return saved;
     }
 

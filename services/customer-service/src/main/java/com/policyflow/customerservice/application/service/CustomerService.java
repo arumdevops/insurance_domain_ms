@@ -1,5 +1,6 @@
 package com.policyflow.customerservice.application.service;
 
+import com.policyflow.customerservice.infrastructure.web.CorrelationIdFilter;
 import com.policyflow.customerservice.application.dto.CustomerDto;
 import com.policyflow.customerservice.domain.event.CustomerCreatedEvent;
 import com.policyflow.customerservice.domain.event.CustomerUpdatedEvent;
@@ -27,7 +28,7 @@ public class CustomerService {
         Customer customer = customerMapper.toEntity(customerDto);
         Customer savedCustomer = customerRepository.save(customer);
         // Publish event
-        CustomerCreatedEvent event = CustomerCreatedEvent.from(savedCustomer, UUID.randomUUID());
+        CustomerCreatedEvent event = CustomerCreatedEvent.from(savedCustomer, CorrelationIdFilter.current());
         customerEventPublisher.publishCustomerCreated(event);
         return customerMapper.toDto(savedCustomer);
     }
@@ -56,7 +57,7 @@ public class CustomerService {
 
                     Customer updated = customerRepository.save(existingCustomer);
                     // Publish event
-                    CustomerUpdatedEvent event = CustomerUpdatedEvent.from(updated, UUID.randomUUID());
+                    CustomerUpdatedEvent event = CustomerUpdatedEvent.from(updated, CorrelationIdFilter.current());
                     customerEventPublisher.publishCustomerUpdated(event);
                     return customerMapper.toDto(updated);
                 });

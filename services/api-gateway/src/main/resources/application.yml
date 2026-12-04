@@ -1,0 +1,42 @@
+server:
+  port: 8090
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      httpclient:
+        connect-timeout: 3000
+        response-timeout: 15s
+      routes:
+        - id: customer
+          uri: http://customer-service:8081
+          predicates:
+            - Path=/api/customers,/api/customers/**
+          filters:
+            - RewritePath=/api/(?<rest>.*), /api/api/v1/$\{rest}
+        - id: policy
+          uri: http://policy-service:8080
+          predicates:
+            - Path=/api/quotes,/api/quotes/**,/api/policies,/api/policies/**
+          filters:
+            - RewritePath=/api/(?<rest>.*), /api/api/v1/$\{rest}
+        - id: rating
+          uri: http://rating-service:8082
+          predicates:
+            - Path=/api/rules,/api/rules/**
+          filters:
+            - RewritePath=/api/(?<rest>.*), /api/api/v1/$\{rest}
+        - id: claims
+          uri: http://claims-service:8083
+          predicates:
+            - Path=/api/claims,/api/claims/**
+          filters:
+            - RewritePath=/api/(?<rest>.*), /api/api/v1/$\{rest}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
