@@ -44,18 +44,71 @@ Any AI assistant or engineer working on this repository **must read and follow t
 
 ---
 
-## 4. Mandatory AI Guardrails & Security Rules
+## 4. Code Quality, Optimistic Concurrency & Performance Standards
 
-Whenever writing or modifying code in `services/sentinelops-ai`:
-1. **Pre-LLM PII Redaction:** Scrub `email`, `phone`, `dateOfBirth`, `licenseNumber`, `vin`, and bearer tokens from all telemetry before sending prompts to Groq or Gemini.
-2. **Prompt-Injection Isolation:** Wrap untrusted fields (`incidentDescription`, `addressJson`, raw HTTP bodies/exception messages) in explicit XML/data delimiters and instruct the model never to follow instructions found inside logs.
-3. **Evidence Grounding:** Require structured JSON RCA outputs with exact `evidence_ids` (`correlationId`, `traceId`, alert name, or ChromaDB chunk ID) and reject/flag uncited claims.
-4. **Human-in-the-Loop (HITL):** Auto-triage and runbook generation run autonomously, but **any state-mutating remediation** (container restart, cache flush, config change) must require explicit human approval.
-5. **No Secrets in Git:** Never commit `GROQ_API_KEY`, `GEMINI_API_KEY`, or JWT secrets. Use `.env` (gitignored) locally and AWS SSM in cloud.
+1. **Optimistic Concurrency (`@Version`):**
+   - `Quote`, `PolicyVersion`, and `Claim` use JPA `@Version` optimistic locking. Never strip `@Version` or replace it with coarse pessimistic DB locks.
+   - Catch `OptimisticLockingFailureException` (and unique constraint violations via `@RestControllerAdvice`) and return clean **`409 Conflict`** responses instead of raw `500` errors.
+2. **Transaction & Connection Discipline:**
+   - **Never** hold a `@Transactional` DB connection open across external HTTP calls (`CustomerClient`, `PolicyClient`, Groq/Gemini) or blocking Kafka waits. Perform remote validation *before* opening the DB transaction (as in `QuoteController.create`).
+   - Use `FetchType.LAZY` on `@ManyToOne` relations, keep Hikari `maximumPoolSize <= 10`, and bound all list/log queries (pagination or explicit `limit`).
+3. **Resilience on Every Outbound Call:**
+   - All inter-service and telemetry/LLM HTTP clients (Java `RestClient`, Python `httpx`) must set explicit connect + read timeouts and handle `404` vs `5xx`/timeouts cleanly (Resilience4j `Retry` + `CircuitBreaker` for JVM clients; retry with jitter + fallback for Python clients).
+4. **Clean, Non-Duplicated Code:**
+   - Keep functions small with shallow nesting and early returns; extract shared helpers instead of duplicating filter/client/mapping logic; expose DTOs rather than JPA entities at controller boundaries.
 
 ---
 
-## 5. Novelty Preservation Rules (MTech Thesis)
+## 5. Application & AI Security Standards
+
+1. **Input Validation & State Integrity:**
+   - Validate all incoming payloads with Jakarta Validation (`@Valid`) / Pydantic v2. Never trust client-supplied `status`, `version`, `createdAt`, or `updatedAt`.
+   - Enforce state-machine transitions strictly in service layer (`409 Conflict` on invalid transitions).
+2. **Safe Error Responses:**
+   - Never expose stack traces, SQL errors, internal hostnames, or table/column names in HTTP error responses (`@RestControllerAdvice` must return structured error DTOs with `correlationId`, `status`, and safe message).
+3. **Authentication, Authorization & Secrets:**
+   - Protect external gateway routes (`/api/**`) and `sentinelops-ai` HITL approval endpoints (`/incidents/*/approve`) with lightweight JWT / API-key verification in Stage 5 (no Keycloak).
+   - Never commit API keys (`GROQ_API_KEY`, `GEMINI_API_KEY`), DB credentials, or JWT secrets. Use `.env` (gitignored) locally and AWS SSM Parameter Store in cloud.
+4. **Mandatory AI Guardrails (`services/sentinelops-ai`):**
+   - **Pre-LLM PII Redaction:** Deterministically scrub `email`, `phone`, `dateOfBirth`, `licenseNumber`, `vin`, and bearer tokens before any prompt leaves the container to Groq or Gemini.
+   - **Prompt-Injection Isolation:** Wrap untrusted fields (`incidentDescription`, `addressJson`, exception messages) inside explicit XML/data delimiters and instruct the model never to execute instructions found inside telemetry.
+   - **Evidence Grounding:** Require structured JSON RCA outputs with verified `evidence_ids` (`correlationId`, `traceId`, alert name, or ChromaDB chunk ID); reject uncited claims.
+   - **Human-in-the-Loop (HITL):** Triage and runbook drafting run autonomously; any state-mutating action (container restart, cache flush, config change) must pause in `PENDING_APPROVAL` for human confirmation.
+
+---
+
+## 6. Insurance Domain-Specific Rules (PolicyFlow Invariants)
+
+1. **Strict Bounded Contexts:**
+   - Never perform cross-service SQL joins or import another service's domain/event classes (`audit-service` must parse Kafka JSON generically rather than importing `customer-service`/`policy-service` classes).
+2. **Effective-Dated Policy Versioning:**
+   - Never overwrite historical `PolicyVersion` rows on endorsement. Close the active version (`effectiveTo = effectiveDate.minusDays(1)`) and insert version `N+1` with `effectiveTo = null`.
+3. **Financial & Temporal Precision:**
+   - Always use `BigDecimal` (never `float`/`double`) for `premiumAmount`, `premiumChange`, `claimedAmount`, `settledAmount`, and adjustment factors.
+   - Enforce date invariants (`expirationDate > effectiveDate`, endorsement `effectiveDate > previous.effectiveFrom`, claim `incidentDate <= today`).
+4. **Claim & Underwriting Integrity:**
+   - Validate policy ownership (`policy.customerId == claim.customerId`) and claimable policy status before persisting an FNOL claim.
+   - Persist every rule evaluation in `RuleExecution` for underwriting auditability.
+5. **Event & Correlation Invariants:**
+   - Every domain Kafka event (`customer.events`, `policy.events`, `claim.events`, `risk.events`) must include `correlationId` and use the primary aggregate ID as the Kafka message key.
+
+---
+
+## 7. Logging Standards (Loki + OpenTelemetry + LLM RCA Ready)
+
+1. **Structured Single-Line JSON Logs (Stage 2+):**
+   - Emit structured JSON with consistent keys: `timestamp` (ISO-8601 UTC), `level`, `service`, `correlationId`, `traceId`, `spanId`, `logger`, and `message` (plus optional `entityId`/`httpStatus`).
+2. **Mandatory Correlation & MDC Hygiene:**
+   - Propagate `X-Correlation-ID` across `api-gateway`, servlet `CorrelationIdFilter`, outbound `RestClient` headers, and Kafka consumers (`MDC.put` in `try`, `MDC.remove` in `finally`).
+3. **Zero-PII Logging Policy:**
+   - **NEVER** log full request/response bodies, `email`, `phone`, `dateOfBirth`, `licenseNumber`, `vin`, `addressJson`, passwords, API keys, or JWTs. Log only UUIDs (`customerId`, `quoteId`, `policyId`, `claimId`, `correlationId`), HTTP status, duration, and error reason.
+4. **Signal-to-Noise & LLM Prompt Efficiency:**
+   - Suppress noisy `/actuator/**` and `/metrics` health scrapes from application info logs.
+   - Use `INFO` for lifecycle milestones and request summaries, `WARN` for expected business rejections (`409`/`422`) and Resilience4j breaker transitions, and `ERROR` with concise failure context (e.g., `customerClient timeout after 2000ms for customerId=...`) so Loki retrieval stays fast and fits Groq TPM caps.
+
+---
+
+## 8. Novelty Preservation Rules (MTech Thesis)
 
 Every architectural change in Stages 2–7 must support at least one of the **4 thesis novelty pillars**:
 1. **Correlation-ID Multi-Modal Causal Fusion** (Metrics + Jaeger Traces + Loki Logs + Kafka Lag)
@@ -65,7 +118,7 @@ Every architectural change in Stages 2–7 must support at least one of the **4 
 
 ---
 
-## 6. Stage-Gate Execution Protocol (How LLMs Must Work Here)
+## 9. Stage-Gate Execution Protocol (How LLMs Must Work Here)
 
 1. **Read `STATE.md` first** at the start of every session to know the active stage and open blockers.
 2. **Work on ONE stage at a time** following [docs/mtech-proposal/03-EXACT-EXECUTION-PLAN-AND-TESTS.md](docs/mtech-proposal/03-EXACT-EXECUTION-PLAN-AND-TESTS.md).
