@@ -44,7 +44,7 @@ We will use Redis as a lightweight distributed cache primarily for:
 - Need to decide what to cache and what not to cache
 
 ## Mitigation Strategies
-- Run a single lightweight `redis:7-alpine` container locally / on EC2 (instead of paid AWS ElastiCache) to fit 16 GB RAM and ₹0–₹1,000/month budget
+- Run a single lightweight `redis:7-alpine` container locally / on EC2 (instead of paid AWS ElastiCache) to fit the 8 GB Docker limit and ₹0–₹1,000/month budget
 - Implement proper cache invalidation strategies (time-based and event-based)
 - Use cache-aside pattern with read-through where appropriate
 - Implement fallback to database if Redis is unavailable

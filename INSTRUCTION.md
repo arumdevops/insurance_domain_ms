@@ -8,6 +8,7 @@ Any AI assistant or engineer working on this repository **must read and follow t
 
 - **Project:** **SentinelOps AI** (MTech Thesis) built on top of **PolicyFlow** (`insurance_domain_ms`).
 - **Core Objective:** Real-time **Incident Triage, Causal Root Cause Analysis (RCA), Business-Impact Estimation, and Guardrailed Runbook Generation** for insurance microservices.
+- **Simplicity Rule:** PolicyFlow's business logic is a deliberately simple testbed, not a real insurance product. Do not deepen it.
 - **Golden Rule:** Do **not** expand insurance business features (no frontend portals, no complex underwriting/ML fraud features). Focus on **observability, reliability, Agentic AIOps, guardrails, and measurable evaluation**.
 
 ---
@@ -23,22 +24,25 @@ Any AI assistant or engineer working on this repository **must read and follow t
 | **Logs (Stage 2)** | JSON logs + Promtail + **Loki** (`:3100`) | Required before building Observe/RCA log tools. |
 | **Agent Framework** | Python FastAPI + **LangGraph** | Implement as `services/sentinelops-ai`. |
 | **RAG / Vector DB** | **ChromaDB** + `BAAI/bge-small-en-v1.5` | Persist index on disk; index ADRs, alerts, architecture docs, runbooks. |
-| **Primary LLM (Stages 3–6)** | **Groq** (`langchain-groq`, Llama 3.x / Qwen 2.5) | Put behind a clean `llm_provider.py` factory interface. |
-| **Secondary Eval LLM (Stage 7)** | **Google Gemini** (`Flash` / `Flash-Lite`) | Only benchmarked in **Stage 7** ablation study against Groq & baselines. |
-| **Security (Stage 5)** | Lightweight Gateway JWT/API-key + `.env` / AWS SSM | **Do NOT add Keycloak or HashiCorp Vault.** |
-| **Chaos & Load (Stage 6)** | `k6` + Docker / Toxiproxy / `tc` fault scripts | **Do NOT add Kubernetes, EKS, Helm, Terraform, or LitmusChaos.** |
+| **Primary LLM (Stages 4–7)** | **Groq** (`langchain-groq`, Llama 3.x / Qwen 2.5) | Put behind a clean `llm_provider.py` factory interface. |
+| **Secondary Eval LLM (Stage 7, optional)** | **Google Gemini** (`Flash` / `Flash-Lite`) | Optional stretch run of the full pipeline in **Stage 7**, only if time allows. |
+| **Security (Stage 6)** | Lightweight gateway API-key filter + `.env` / AWS SSM | **Do NOT add Keycloak or HashiCorp Vault.** |
+| **Chaos & Load (Stages 3 and 7)** | `k6` + Docker / Toxiproxy / `tc` fault scripts | **Do NOT add Kubernetes, EKS, Helm, Terraform, or LitmusChaos.** |
 
 ---
 
 ## 3. Hard Constraints (Never Violate)
 
-1. **16 GB RAM Ceiling:**
-   - Keep JVM services bounded (`-Xms128m -Xmx384m` in `JAVA_TOOL_OPTIONS`).
+1. **8 GB RAM / 4 CPU Docker Ceiling:**
+   - Docker Desktop is limited to 8 GB RAM and 4 CPUs. Raise it only after a measured requirement does not fit, and record the reason in `STATE.md`.
+   - Keep JVM services bounded (`-Xms128m -Xmx384m -XX:+UseSerialGC` in `JAVA_TOOL_OPTIONS`) and give every container a `mem_limit`.
+   - Run `k6` on the host (max 10 virtual users). `sentinelops-ai` may run on the host if Docker memory is tight.
+   - Check `docker stats --no-stream` before adding any container.
    - Never recommend running local large LLMs (Ollama 7B/14B/70B, vLLM, etc.).
    - Never add heavyweight containers (Keycloak, Vault, Spark, Elasticsearch, Kubernetes).
 2. **₹0–₹1,000/Month Budget:**
    - Keep local development \$0 (Docker Compose + ChromaDB + Groq Free Tier).
-   - For AWS (Stage 8), design only for a single on-demand EC2 instance + AWS SSM Parameter Store (free tier). Never propose EKS, RDS Multi-AZ, or NAT Gateways.
+   - For AWS (Stage 8), design only for a single on-demand EC2 instance sized to match the local memory (`t3.large`, 8 GB; 2 vCPU vs 4 locally; stopped when idle) + AWS SSM Parameter Store (free tier). Never propose EKS, RDS Multi-AZ, or NAT Gateways.
 3. **Groq Token-Limit Awareness:**
    - Free-tier Groq has tight Tokens-Per-Minute (TPM) limits. Always trim/summarize Loki logs and Jaeger spans by `X-Correlation-ID` **before** constructing LLM prompts.
 
@@ -67,7 +71,7 @@ Any AI assistant or engineer working on this repository **must read and follow t
 2. **Safe Error Responses:**
    - Never expose stack traces, SQL errors, internal hostnames, or table/column names in HTTP error responses (`@RestControllerAdvice` must return structured error DTOs with `correlationId`, `status`, and safe message).
 3. **Authentication, Authorization & Secrets:**
-   - Protect external gateway routes (`/api/**`) and `sentinelops-ai` HITL approval endpoints (`/incidents/*/approve`) with lightweight JWT / API-key verification in Stage 5 (no Keycloak).
+   - Protect external gateway routes (`/api/**`) and `sentinelops-ai` HITL approval endpoints (`/incidents/*/approve`) with lightweight JWT / API-key verification in Stage 6 (no Keycloak).
    - Never commit API keys (`GROQ_API_KEY`, `GEMINI_API_KEY`), DB credentials, or JWT secrets. Use `.env` (gitignored) locally and AWS SSM Parameter Store in cloud.
 4. **Mandatory AI Guardrails (`services/sentinelops-ai`):**
    - **Pre-LLM PII Redaction:** Deterministically scrub `email`, `phone`, `dateOfBirth`, `licenseNumber`, `vin`, and bearer tokens before any prompt leaves the container to Groq or Gemini.
@@ -80,7 +84,7 @@ Any AI assistant or engineer working on this repository **must read and follow t
 ## 6. Insurance Domain-Specific Rules (PolicyFlow Invariants)
 
 1. **Strict Bounded Contexts:**
-   - Never perform cross-service SQL joins or import another service's domain/event classes (`audit-service` must parse Kafka JSON generically rather than importing `customer-service`/`policy-service` classes).
+   - Never perform cross-service SQL joins or import another service's domain/event classes (any Kafka consumer, including the parked `audit-service`, must parse JSON generically rather than importing `customer-service`/`policy-service` classes).
 2. **Effective-Dated Policy Versioning:**
    - Never overwrite historical `PolicyVersion` rows on endorsement. Close the active version (`effectiveTo = effectiveDate.minusDays(1)`) and insert version `N+1` with `effectiveTo = null`.
 3. **Financial & Temporal Precision:**
@@ -125,3 +129,9 @@ Every architectural change in Stages 2–7 must support at least one of the **4 
 3. **Never advance to Stage N+1** until **Stage N's Exit Gate Test** has been executed and observed passing.
 4. **Keep `STATE.md` updated** whenever a stage completes, a blocker is resolved, or a new architectural decision is made.
 5. **End major planning/execution updates with a `Project Dashboard`** (Current Phase, Completed, In Progress, Blocked, Next Action, Risks, Estimated Cost).
+
+---
+
+## 10. Scope Lock
+
+Scope, order and resource budget are fixed in [ADR-009](docs/adr/009-scope-lock-and-resource-budget.md). Do not add features, services or stages without updating that ADR and `STATE.md` first. `audit-service` is parked; do not revive it.

@@ -4,7 +4,7 @@
 
 This repository implements **PolicyFlow** (a P&C personal auto insurance microservices testbed) as the foundation for **SentinelOps AI**, an MTech thesis project on **real-time Agentic AIOps** (incident detection, causal root cause analysis, business-impact attribution, and guardrailed runbook generation).
 
-Instead of expanding insurance CRUD features or adding heavyweight infrastructure (Kubernetes, Keycloak, Vault, Next.js), the project freezes the core domain platform and focuses on **observability, fault tolerance, multi-agent AI triage, PII/citation guardrails, and controlled chaos/model evaluation** within **16 GB RAM** and **₹0–₹1,000/month**.
+Instead of expanding insurance CRUD features or adding heavyweight infrastructure (Kubernetes, Keycloak, Vault, Next.js), the project freezes the core domain platform and focuses on **observability, fault tolerance, multi-agent AI triage, PII/citation guardrails, and controlled chaos/model evaluation** within an **8 GB RAM / 4 CPU Docker limit** and **₹0–₹1,000/month**.
 
 ---
 
@@ -24,9 +24,9 @@ insurance_domain_ms/
 │   ├── policy-service/              # Quotes, Policies, Versions, Endorsements (:8080)
 │   ├── rating-service/              # Rules Engine & Rule Versions (:8082)
 │   ├── claims-service/              # FNOL Claims & Policy Validation (:8083)
-│   ├── audit-service/               # Kafka Audit Consumer (:8084) [Blocked — Stage 1]
+│   ├── audit-service/               # Parked (see ADR-009), not in compose
 │   ├── risk-service/                # Python FastAPI Claim Risk POC (:8000)
-│   └── sentinelops-ai/              # [Stages 3–5] LangGraph + ChromaDB + Groq AI
+│   └── sentinelops-ai/              # [Stages 4–6] LangGraph + ChromaDB + Groq AI
 ├── observability/
 │   ├── prometheus/                  # Scrape config + 8 alert rules
 │   └── grafana/                     # Provisioned datasources & overview dashboard
@@ -49,7 +49,8 @@ insurance_domain_ms/
   - End-to-end `X-Correlation-ID` propagation across gateway, HTTP headers, MDC logs, and Kafka payloads.
   - OpenTelemetry Java Agent → **Jaeger** (`16686`), **Prometheus** (`9090`) + Kafka/Postgres/Redis exporters + **Grafana** (`3000`).
 - **Remaining Work (12-Week Stage 0–8 Plan):**
-  - **Stage 1:** Fix `audit-service` build blocker, return `409` on duplicate email, wire Redis rule caching in `rating-service`.
-  - **Stage 2:** Add structured JSON logs + **Loki/Promtail** + **Alertmanager** webhook.
-  - **Stages 3–5:** Build `services/sentinelops-ai` (ChromaDB `bge-small-en-v1.5` + LangGraph 5-agent pipeline + **Groq** LLM + PII/Citation/HITL guardrails + gateway auth).
-  - **Stages 6–8:** `k6` load + 8 fault-injection scenarios, **Stage 7** ablation (**Groq vs. Gemini** & log-only baselines), and lean single-EC2 AWS deployment.
+  - **Stage 1:** Redis rule caching in `rating-service`, structured errors (`409` on duplicate email), Kafka correlation checks; `audit-service` is parked.
+  - **Stage 2:** Structured JSON logs + **Loki/Promtail** + **Alertmanager** webhook with fast alert timing.
+  - **Stage 3:** `k6` load + first 4 fault scripts with a ground-truth file.
+  - **Stages 4–6:** Build `services/sentinelops-ai` (ChromaDB `bge-small-en-v1.5`, deterministic collectors + 2 **Groq** LLM calls, PII/Citation/HITL guardrails, gateway API key).
+  - **Stages 7–8:** Remaining faults + evaluation (6 faults x 3 runs; log-only, single-RAG and full pipeline on Groq; Gemini optional), then a lean single-EC2 AWS deployment.

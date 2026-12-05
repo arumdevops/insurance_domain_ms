@@ -21,7 +21,7 @@
 | **Audit Service** | `8084` | **Blocked** | Placed under Docker Compose `profiles: ["audit"]`. `AuditEventConsumer` directly imports event classes from `customer-service`/`policy-service`, and `AuditEventService` references missing `ProcessedEventDto`/`ProcessedEventMapper`. | **Must fix or decouple** (use local JSON tree parsing + add missing DTO/mapper) so audit trails work cleanly. |
 | **Observability (Metrics & Traces)** | `9090`, `3000`, `16686` | **Built** | OTel Java Agent in all JVM Dockerfiles → **Jaeger** (`16686`); **Prometheus** (`9090`) scraping JVM Actuator, FastAPI, Kafka/Postgres/Redis exporters; `alerts.yml` (8 rules); **Grafana** (`3000`). | **Docs drift:** `ARCHITECTURE_VISION.md` mentions **Tempo**, while Compose runs **Jaeger** (standardize docs on Jaeger). |
 | **Log Aggregation (Loki)** | `3100` | **Missing** | Services currently log plain text to container stdout (`%5p [%X{correlationId:-}]`). | Add **JSON structured logging** + **Loki + Promtail/Alloy** so RCA agents can query logs via LogQL API. |
-| **Security (JWT / Secrets)** | — | **Missing** | No Spring Security, Keycloak, or Vault in codebase. | Add lightweight Spring JWT / API key auth + Docker Secrets (locally) / AWS SSM (cloud) to fit 16GB RAM & ₹0–₹1k budget. |
+| **Security (JWT / Secrets)** | — | **Missing** | No Spring Security, Keycloak, or Vault in codebase. | Add a simple gateway API-key filter + Docker Secrets (locally) / AWS SSM (cloud) to fit the 8 GB Docker limit & ₹0–₹1k budget. |
 | **SentinelOps AI Layer** | — | **Not Started (0%)** | Planned in `Final_year_project`: LangGraph, ChromaDB, `BAAI/bge-small-en-v1.5`, Groq LLM, Guardrails. | Core MTech implementation (Stages 3–6 of the execution plan). |
 
 ---
@@ -43,7 +43,7 @@
 
 ## 3. Summary Readiness Score
 
-- **Insurance Domain Microservices:** ~85% (only `audit-service` repair + minor error-handling/Redis polish left)
+- **Insurance Domain Microservices:** ~90% (error-handling and Redis polish left; `audit-service` parked)
 - **Observability & Resilience Foundation:** ~75% (Metrics + Traces + Correlation IDs + Circuit Breakers done; **Loki + JSON logs** missing)
 - **Agentic AIOps (SentinelOps AI):** 0% (Ready to build once Stage 0–2 stabilization finishes)
 - **Guardrails, Chaos Evaluation & AWS Deployment:** 0%

@@ -90,7 +90,7 @@ Basic "alert → LLM summarizes logs" demos are common today. This project intro
 ## 4. Current Readiness & Budget Discipline
 
 - **Base Platform (`insurance_domain_ms`)**: Already implemented with 5 working domain services + API Gateway, Resilience4j circuit breakers, `X-Correlation-ID` propagation, OpenTelemetry + Jaeger tracing, Prometheus + Grafana dashboards, and automated bash smoke/resilience tests.
-- **Hardware & Budget Constraints**: Designed to run smoothly on a **16 GB RAM laptop** (Docker Compose) and deploy on AWS within **₹0–₹1,000/month** (using Groq free/low-cost API rather than expensive local GPUs).
+- **Hardware & Budget Constraints**: Designed to run smoothly on a laptop with Docker limited to **8 GB RAM and 4 CPUs** (Docker Compose) and deploy on AWS within **₹0–₹1,000/month** (using Groq free/low-cost API rather than expensive local GPUs).
 
 ---
 
