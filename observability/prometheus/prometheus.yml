@@ -9,7 +9,7 @@ scrape_configs:
   - job_name: policyflow-java
     metrics_path: /api/actuator/prometheus
     static_configs:
-      - targets: ['customer-service:8081', 'policy-service:8080', 'rating-service:8082', 'claims-service:8083', 'audit-service:8084']
+      - targets: ['customer-service:8081', 'policy-service:8080', 'rating-service:8082', 'claims-service:8083']   # add 'audit-service:8084' when the audit profile is enabled
 
   - job_name: api-gateway
     metrics_path: /actuator/prometheus

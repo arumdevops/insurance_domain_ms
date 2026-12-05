@@ -2,6 +2,7 @@
 
 # OpenTelemetry Java agent settings shared by all JVM services (agent is baked into each image)
 x-otel-java: &otel-java
+  JAVA_TOOL_OPTIONS: "-javaagent:/otel/opentelemetry-javaagent.jar"
   OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4317
   OTEL_EXPORTER_OTLP_PROTOCOL: grpc
   OTEL_METRICS_EXPORTER: none
