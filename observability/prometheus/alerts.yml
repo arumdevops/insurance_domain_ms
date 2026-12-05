@@ -38,3 +38,24 @@ groups:
         labels: {severity: critical}
         annotations:
           summary: "{{ $labels.application }} circuit breaker {{ $labels.name }} is open"
+
+      - alert: PostgresDown
+        expr: pg_up == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "Postgres is not reachable by the exporter"
+
+      - alert: PostgresConnectionsHigh
+        expr: sum(pg_stat_database_numbackends) > 80
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "Postgres has more than 80 connections (default max_connections is 100)"
+
+      - alert: RedisDown
+        expr: redis_up == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "Redis is not reachable by the exporter"
