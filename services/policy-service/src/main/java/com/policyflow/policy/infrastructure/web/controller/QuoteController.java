@@ -3,10 +3,12 @@ package com.policyflow.policy.infrastructure.web.controller;
 import com.policyflow.policy.application.dto.QuoteDto;
 import com.policyflow.policy.application.dto.QuoteRequest;
 import com.policyflow.policy.application.service.QuoteService;
+import com.policyflow.policy.infrastructure.client.CustomerClient;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.UUID;
 
@@ -15,10 +17,16 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class QuoteController {
     private final QuoteService service;
+    private final CustomerClient customers;
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public QuoteDto create(@Valid @RequestBody QuoteRequest request) {
+        // Checked here, outside QuoteService's transaction, so a slow customer-service never holds a DB connection.
+        if (!customers.exists(request.customerId())) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Customer " + request.customerId() + " not found");
+        }
         return service.create(request);
     }
 
