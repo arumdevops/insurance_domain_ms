@@ -1,7 +1,7 @@
 # Project State Tracker (`STATE.md`)
 
 **Last Updated:** 2026-12-05  
-**Active Stage:** `Stage 0` (Baseline validation and 8 GB / 4 CPU fit)  
+**Active Stage:** `Stage 1` (Stabilization)  
 **Scope:** locked in [ADR-009](docs/adr/009-scope-lock-and-resource-budget.md). Do not add scope without updating that ADR and this file.  
 **Primary LLM Target:** Groq (`langchain-groq`). Gemini is an optional stretch run in Stage 7.
 
@@ -17,7 +17,7 @@
 
 ## Stage Progress Checklist
 
-- [ ] **Stage 0:** Baseline validation (`docker compose up -d --build`, compose memory caps, all 6 `testscript/*.sh` pass, Docker memory under 4 GiB idle)
+- [x] **Stage 0:** Baseline validation (`docker compose up -d --build`, compose memory caps, all 6 `testscript/*.sh` pass, Docker memory under 4 GiB idle)
 - [ ] **Stage 1:** Stabilization (Redis `@Cacheable` in `rating-service`, structured error responses with `409` on duplicate email, Kafka `correlationId` and key checks, tests for new code)
 - [ ] **Stage 2:** Observability (JSON logs, Loki + Promtail, Alertmanager to a stub webhook, fast alert timing)
 - [ ] **Stage 3:** Load and first faults (`k6` traffic, 4 fault scripts, ground-truth file)
@@ -28,6 +28,13 @@
 - [ ] **Stage 8:** Lean single-EC2 AWS deploy, CI, thesis and demo package
 
 ---
+
+## Stage 0 Result (2026-12-05)
+
+- Test scripts, all with 0 failures: smoke 20, policy 13, claims 11, gateway 20, observability 7, resilience 4 (75 checks).
+- 16 containers: none `OOMKilled`, restart count 0. Memory about 2.4 GiB just after the test run.
+- Fixed: Kafka health check and `restart: on-failure` for Kafka and `kafka-exporter`.
+- Test gap: `observability-test.sh` passes a job if any one target is up.
 
 ## What Is Already Working (Verified)
 
@@ -60,7 +67,7 @@
 
 ## Exact Next Step (Resume Here)
 
-1. Apply the scope-lock patch (compose memory caps, audit parked, docs).
-2. Run `docker compose up -d --build`, then `docker stats --no-stream`. Confirm no container is `OOMKilled` and total memory is under 4 GiB at idle.
-3. Run all 6 scripts in `testscript/` and confirm `Failed: 0`.
-4. Mark Stage 0 complete here and begin Stage 1.
+1. Structured error responses with `correlationId` in each service; `409` on duplicate email.
+2. Redis `@Cacheable` for rules in `rating-service`, cleared when a rule or version changes.
+3. Check Kafka `correlationId` and message keys, including `risk-service`.
+4. Add tests for the new code, then run all 6 scripts again.

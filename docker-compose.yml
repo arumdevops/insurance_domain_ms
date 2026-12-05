@@ -22,6 +22,14 @@ services:
 
   kafka:
     mem_limit: 896m
+    restart: on-failure
+    healthcheck:
+      # small heap so the check does not inherit the broker's KAFKA_HEAP_OPTS
+      test: ["CMD-SHELL", "KAFKA_HEAP_OPTS=-Xmx64m kafka-broker-api-versions --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
     image: confluentinc/cp-kafka:7.5.0
     depends_on:
       - zookeeper
@@ -211,10 +219,12 @@ services:
     mem_limit: 64m
     image: danielqsj/kafka-exporter:v1.8.0
     command: ["--kafka.server=kafka:9092"]
+    restart: on-failure
     ports:
       - "9308:9308"
     depends_on:
-      - kafka
+      kafka:
+        condition: service_healthy
 
   postgres-exporter:
     mem_limit: 64m
