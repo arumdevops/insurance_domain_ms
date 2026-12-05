@@ -31,3 +31,10 @@ groups:
         labels: {severity: warning}
         annotations:
           summary: "Consumer group {{ $labels.consumergroup }} lagging on {{ $labels.topic }}"
+
+      - alert: CircuitBreakerOpen
+        expr: resilience4j_circuitbreaker_state{state="open"} == 1
+        for: 30s
+        labels: {severity: critical}
+        annotations:
+          summary: "{{ $labels.application }} circuit breaker {{ $labels.name }} is open"
