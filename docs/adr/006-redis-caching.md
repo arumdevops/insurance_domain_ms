@@ -13,16 +13,12 @@ We need to decide on a caching strategy to improve performance for frequently ac
 - Memcached
 - Caching at multiple levels (L1 local, L2 distributed)
 
-The requirements mention using Redis selectively for rule caching, frequently accessed policy metadata, idempotency keys, and short-lived workflow state.
+The requirements focus on using Redis selectively for rule engine caching in `rating-service` (and observing cache hit/miss and Redis-down failure scenarios via `redis-exporter`).
 
 ## Decision
-We will use Redis as a distributed cache for:
-1. Rule engine caching (frequently accessed rules)
-2. Policy metadata lookup (customer-policy relationships, active policy checks)
-3. Idempotency keys (to prevent duplicate request processing)
-4. Short-lived workflow state where justified (e.g., temporary underwriting session data)
-5. Rate limiting counters
-6. Session storage (if needed for web frontend)
+We will use Redis as a lightweight distributed cache primarily for:
+1. Rating rule caching (`rating-service` active rules with event/write eviction)
+2. Optional idempotency / rate-limiting counters if needed
 
 ## Consequences
 
@@ -48,7 +44,7 @@ We will use Redis as a distributed cache for:
 - Need to decide what to cache and what not to cache
 
 ## Mitigation Strategies
-- Use Redis managed service (AWS ElastiCache) to reduce operational burden
+- Run a single lightweight `redis:7-alpine` container locally / on EC2 (instead of paid AWS ElastiCache) to fit 16 GB RAM and ₹0–₹1,000/month budget
 - Implement proper cache invalidation strategies (time-based and event-based)
 - Use cache-aside pattern with read-through where appropriate
 - Implement fallback to database if Redis is unavailable

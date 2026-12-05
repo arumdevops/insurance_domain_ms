@@ -1,133 +1,184 @@
-# PolicyFlow: Enterprise Property & Casualty Insurance Core Platform
+# SentinelOps AI on PolicyFlow
 
-PolicyFlow is a simplified enterprise P&C insurance core platform that supports the lifecycle of a personal auto insurance policy. It demonstrates production-grade enterprise Java/Spring Boot engineering, distributed systems, event-driven architecture, business-rule modeling, cloud-native development, reliability engineering, testing, observability, and insurance-domain understanding.
+**Agentic AIOps Platform for Real-Time Incident Triage, Causal Root Cause Analysis, and Business-Impact Assessment on Insurance Microservices**
 
-## Table of Contents
-- [Architecture](#architecture)
-- [Technology Stack](#technology-stack)
-- [Service Responsibilities](#service-responsibilities)
-- [Domain Model](#domain-model)
-- [Policy Lifecycle](#policy-lifecycle)
-- [Rules Engine](#rules-engine)
-- [Event-Driven Architecture](#event-driven-architecture)
-- [Reliability Mechanisms](#reliability-mechanisms)
-- [Security](#security)
-- [Observability](#observability)
-- [Testing](#testing)
-- [CI/CD](#cicd)
-- [AWS Architecture](#aws-architecture)
-- [Local Setup](#local-setup)
-- [API Documentation](#api-documentation)
-- [Performance Testing](#performance-testing)
-- [Failure Testing](#failure-testing)
-- [Architecture Decisions](#architecture-decisions)
-- [Future Improvements](#future-improvements)
-
-## Architecture
-PolicyFlow follows a microservices architecture with domain-driven design principles. The system consists of approximately 5-6 services:
-
-1. **Customer Service**: Manages customer, driver, and vehicle data.
-2. **Policy Service**: Handles quote and policy lifecycle, including effective-dated versioning.
-3. **Rating + Underwriting Service**: Implements a configurable business rules engine for eligibility, underwriting decisions, and premium calculation.
-4. **Claims Service**: Supports First Notice of Loss (FNOL) and claim workflow.
-5. **Risk/Fraud Service**: Python-based service that provides risk scoring for claims using machine learning.
-6. **Audit/Workflow Service**: Consumes domain events to maintain immutable audit records and track workflow execution.
-
-The services communicate via synchronous REST APIs and asynchronous domain events through Apache Kafka.
-
-For detailed architecture diagrams and decisions, see the [architecture documentation](./docs/architecture).
-
-## Technology Stack
-- **Backend**: Java 21, Spring Boot 3.x, Spring Web, Spring Data JPA, Spring Security, Spring Validation, Spring Kafka, Spring Actuator, Resilience4j, Lombok, MapStruct
-- **Database**: PostgreSQL
-- **Caching**: Redis
-- **Messaging**: Apache Kafka
-- **Risk Service**: Python 3.12+, FastAPI, scikit-learn
-- **Frontend**: Next.js, React, TypeScript, Tailwind CSS, React Query/TanStack Query
-- **Infrastructure**: Docker, Docker Compose, Kubernetes, Helm, Terraform, AWS
-- **AWS**: EKS, RDS PostgreSQL, ElastiCache/Redis, S3, ECR, IAM, CloudWatch
-- **CI/CD**: GitHub Actions
-- **Observability**: Prometheus, Grafana, Micrometer, Spring Boot Actuator, Structured JSON logging, Correlation IDs
-- **Testing**: JUnit 5, Mockito, Spring Boot Test, Testcontainers, REST Assured
-- **API Documentation**: OpenAPI 3, Swagger UI
-- **Code Quality**: Checkstyle/Spotless, SonarQube, OWASP dependency scanning
-
-For more details, refer to the [technology stack section](#technology-stack) in the requirements.
-
-## Service Responsibilities
-See the [service responsibilities](./docs/architecture/service-responsibilities.md) for detailed breakdown.
-
-## Domain Model
-See the [domain model](./docs/architecture/domain-model.md) for entity relationships and attributes.
-
-## Policy Lifecycle
-The policy lifecycle includes states: QUOTED, UNDERWRITING, APPROVED, REJECTED, BOUND, ACTIVE, SUSPENDED, CANCELLED, EXPIRED, RENEWED. Transitions are managed via an explicit state machine.
-
-See the [policy lifecycle diagram](./docs/architecture/policy-lifecycle.md).
-
-## Rules Engine
-The rating service implements a configurable business rules engine using a database-backed structured rule representation. Rules support priority, versioning, effective dates, and audit trails.
-
-See the [rules engine documentation](./docs/architecture/rules-engine.md).
-
-## Event-Driven Architecture
-Domain events are published to Kafka topics and consumed by interested services. Key topics include policy.events, claim.events, customer.events, risk.events, and audit.events.
-
-See the [event model](./docs/events) and [Kafka flow](./docs/architecture/kafka-event-flow.md).
-
-## Reliability Mechanisms
-The platform implements idempotency, retry with exponential backoff, dead letter queues, circuit breakers, timeouts, graceful degradation, health checks, optimistic concurrency, and structured error responses.
-
-See the [reliability section](#reliability-mechanisms) and related documentation.
-
-## Security
-Authentication is handled via JWT with role-based access control (RBAC) for roles: CUSTOMER, UNDERWRITER, CLAIMS_ADJUSTER, ADMIN. Passwords are never stored in plaintext.
-
-## Observability
-Each service exposes Actuator endpoints (/actuator/health, /actuator/info, /actuator/prometheus) and implements structured logging with correlation IDs. Metrics cover request latency, error rates, Kafka consumer lag, and business metrics.
-
-See the [observability documentation](./docs/architecture/observability.md).
-
-## Testing
-Unit tests cover domain logic, rule engine, and state machines. Integration tests use Testcontainers for PostgreSQL, Kafka, and Redis. REST API and Kafka consumer tests are also included.
-
-See the [testing strategy](#testing) and [load testing](#performance-testing).
-
-## CI/CD
-GitHub Actions pipelines compile, run static analysis, execute unit and integration tests, build Docker images, scan for vulnerabilities, push images, and deploy to Kubernetes environments.
-
-See the [CI/CD workflows](./.github/workflows).
-
-## AWS Architecture
-Terraform provisions AWS resources including EKS cluster, RDS PostgreSQL, ElastiCache Redis, S3 buckets, ECR repositories, and IAM roles. Services are deployed to EKS via Helm charts.
-
-See the [infrastructure documentation](./infrastructure/terraform).
-
-## Local Setup
-For local development, docker-compose orchestrates all services, including PostgreSQL, Redis, Kafka, and the frontend.
-
-See the [docker-compose.yml](./docker-compose.yml) and instructions in the [local setup guide](./docs/local-setup.md).
-
-## API Documentation
-REST APIs are documented with OpenAPI 3 specifications. Swagger UI is available at /swagger-ui.html in each service.
-
-See the [API documentation](./docs/api).
-
-## Performance Testing
-Load testing is performed using k6 or Gatling to benchmark quote creation, premium calculation, policy lookup, claim creation, and Kafka event processing.
-
-See the [load tests](./load-tests) and results.
-
-## Failure Testing
-The platform includes failure scenario tests for duplicate requests, service unavailability, timeouts, concurrent updates, and invalid transitions.
-
-See the [failure testing documentation](./docs/failure-testing.md).
-
-## Architecture Decisions
-Important architectural decisions are documented as Architecture Decision Records (ADRs) in [docs/adr](./docs/adr).
-
-## Future Improvements
-Potential enhancements include advanced machine learning models for risk scoring, additional policy types (homeowners, commercial), enhanced fraud detection, and更多的保单批注类型.
+> **MTech Thesis Project (12-Week Scope)**  
+> Built on top of the **PolicyFlow** P&C personal auto insurance microservices platform, **SentinelOps AI** adds a multi-agent LangGraph AIOps layer with Retrieval-Augmented Generation (RAG), Correlation-ID multi-modal evidence fusion, business-impact estimation, and enterprise PII/citation guardrails.
 
 ---
-*PolicyFlow is designed to demonstrate enterprise-grade software engineering practices in the context of a P&C insurance platform.*
+
+## 1. End-to-End Architecture & Flow Picture
+
+The platform runs **two connected loops**: live insurance domain traffic (**Loop A**) and real-time AI incident triage (**Loop B**).
+
+```text
+====================================================================================
+LOOP A: POLICYFLOW INSURANCE PLATFORM (Synchronous REST + Asynchronous Kafka)
+====================================================================================
+
+  Client / k6 Load
+         │
+         ▼
+  ┌─────────────────┐   stamps X-Correlation-ID (HTTP headers, MDC logs, Kafka JSON)
+  │   API Gateway   │   Port: 8090  (Spring Cloud Gateway)
+  └────────┬────────┘
+           │  Rewrites /api/* ──► /api/api/v1/*
+           ├──────────────────┬──────────────────┬──────────────────┬───────────────
+           ▼                  ▼                  ▼                  ▼
+  ┌─────────────────┐ ┌───────────────┐ ┌────────────────┐ ┌───────────────┐
+  │Customer Service │ │Policy Service │ │ Rating Service │ │Claims Service │
+  │     (:8081)     │ │    (:8080)    │ │    (:8082)     │ │    (:8083)    │
+  │ Customer/Driver │ │ Quotes/Policy │ │ Rules Engine   │ │ FNOL Claims   │
+  │ /Vehicle CRUD   │ │ Versions/End. │ │ (+Redis cache) │ │               │
+  └────────┬────────┘ └───────┬───────┘ └───────┬────────┘ └───────┬───────┘
+           │                  │ RestClient      │                  │ RestClient
+           │                  │ +Resilience4j   │                  │ +Resilience4j
+           │                  ▼                 │                  ▼
+           │          (validates Customer)      │          (validates Policy)
+           │                                    │
+           ├──────────► Kafka (customer.events, policy.events, claim.events) ◄──────┘
+           │                  │                                    │
+           │                  ▼                                    ▼
+           │          ┌───────────────┐                    ┌───────────────┐
+           │          │ Audit Service │                    │ Risk Service  │
+           │          │    (:8084)    │                    │    (:8000)    │
+           │          │ [Needs Fix]   │                    │ FastAPI / ML  │
+           │          └───────────────┘                    └───────────────┘
+           ▼
+     PostgreSQL (per-service DBs) + Redis (:6379)
+
+====================================================================================
+TELEMETRY & OBSERVABILITY BUS (Metrics + Traces + Logs)
+====================================================================================
+
+  All Services ──► OpenTelemetry Agent ──► Jaeger (:16686)        [Distributed Traces]
+               ──► Micrometer /metrics ──► Prometheus (:9090)     [Metrics + Alerts]
+               ──► JSON stdout         ──► Promtail ──► Loki      [Logs - Stage 2]
+               ──► Grafana (:3000)                                [Unified Dashboards]
+
+====================================================================================
+LOOP B: SENTINELOPS AI TRIAGE LAYER (Stages 3–5 · LangGraph + ChromaDB + Groq)
+====================================================================================
+
+  Alertmanager Webhook (<30s on 5xx / CircuitBreakerOpen / ServiceDown / KafkaLag)
+         │
+         ▼
+  ┌──────────────────┐
+  │ 1. Observe Agent │  Reads alert + identifies failing X-Correlation-IDs / traceIds
+  └────────┬─────────┘
+           ▼
+  ┌──────────────────┐
+  │   2. RAG Agent   │  Retrieves ADRs, runbooks & past incidents (ChromaDB + bge-small)
+  └────────┬─────────┘
+           ▼
+  ┌──────────────────────────────────────────────────────────────────────────────┐
+  │ Telemetry Fetch + Pre-LLM PII Redaction Guardrail                            │
+  │  • Fetches Jaeger trace DAG + Loki error logs + Prometheus metrics/Kafka lag │
+  │  • Scrubs PII (email, phone, DOB, licenseNumber, VIN) BEFORE Groq API call   │
+  └────────┬─────────────────────────────────────────────────────────────────────┘
+           ▼
+  ┌──────────────────┐
+  │  3. RCA Agent    │  Groq LLM (Llama/Qwen) determines root cause vs symptoms
+  └────────┬─────────┘
+           ▼
+  ┌──────────────────┐
+  │ 4. Impact Agent  │  Maps failing service to Insurance KPIs (Quotes/Claims at risk)
+  └────────┬─────────┘
+           ▼
+  ┌──────────────────┐
+  │ 5. Runbook +     │  Verifies trace/doc citations; writes incident audit record;
+  │    HITL Gate     │  queues state-changing actions for Human Approval
+  └──────────────────┘
+```
+
+---
+
+## 2. Locked Project Scope (What We Build vs. What We Cut)
+
+To deliver high research novelty within **12 weeks**, **16 GB RAM**, and **₹0–₹1,000/month**, scope is strictly locked:
+
+### In Scope (Core MTech Deliverables)
+- **Stabilized Insurance Testbed**: Fix `audit-service`, clean duplicate-email `409` handling, wire Redis rule caching in `rating-service`, cap JVM heaps (`-Xmx384m`).
+- **Full Observability Triad**: Add structured JSON logs + **Loki/Promtail** + **Alertmanager** webhook alongside existing Prometheus, Grafana, and Jaeger.
+- **SentinelOps AI (LangGraph + ChromaDB + Groq)**: 5-agent real-time triage (`Observe`, `RAG`, `RCA`, `Business Impact`, `Runbook`) using `BAAI/bge-small-en-v1.5` embeddings and **Groq** as the baseline LLM.
+- **Enterprise Guardrails & Lightweight Auth**: Pre-LLM PII scrubber, prompt-injection delimiters, citation verifier, HITL action approval, and lightweight gateway JWT/API-key auth.
+- **Controlled Fault-Injection & Evaluation Benchmark**: `k6` traffic + 8 repeatable Docker/network fault scenarios, plus **Stage 7** ablation comparing **Log-only**, **Single-RAG**, **Groq Multi-Agent**, and **Gemini Flash/Flash-Lite**.
+- **Lean AWS Cloud Demo**: Single-EC2 Docker Compose profile + AWS SSM Parameter Store (free tier).
+
+### Out of Scope (Explicitly Excluded to Protect Timeline & Budget)
+- ❌ **No new insurance business features** (no UI portal, no complex SpEL engine, no real ML fraud training in `risk-service`).
+- ❌ **No Kubernetes / EKS / Terraform / Helm / LitmusChaos** (use Docker Compose + Docker/Toxiproxy chaos scripts).
+- ❌ **No Keycloak or HashiCorp Vault** (use lightweight gateway JWT filter + `.env`/Docker Secrets locally + AWS SSM in cloud).
+- ❌ **No local large LLMs** (stay on Groq / Gemini APIs to fit 16 GB RAM).
+- ❌ **No unapproved autonomous infrastructure mutations** (all remediation actions require HITL confirmation).
+
+---
+
+## 3. Current Repository State
+
+| Layer | Status | Details |
+|---|---|---|
+| **Core Insurance Services** | ~85% Built | `api-gateway` (`8090`), `customer-service` (`8081`), `policy-service` (`8080`), `rating-service` (`8082`), `claims-service` (`8083`), `risk-service` (`8000`). |
+| **Broken / Partial Items** | Needs Stage 1 | `audit-service` (`8084`) is behind `profiles: ["audit"]` and fails compile (cross-service imports + missing `ProcessedEventDto`/`ProcessedEventMapper`); Redis in `rating-service` is unused. |
+| **Metrics & Tracing** | Built | OTel Java Agent → Jaeger (`16686`); Prometheus (`9090`) + Kafka/Postgres/Redis exporters + `alerts.yml` + Grafana (`3000`). |
+| **Log Aggregation (Loki)** | Missing | Scheduled for **Stage 2** (JSON logs + Promtail + Loki + Alertmanager). |
+| **Agentic AI (`sentinelops-ai`)** | 0% Built | Scheduled for **Stages 3–5**. |
+
+---
+
+## 4. 12-Week Execution Plan & Gate Summary
+
+Detailed commands and pass/fail criteria for every stage live in [03-EXACT-EXECUTION-PLAN-AND-TESTS.md](file:///c:/Users/Arumugam/insurance_domain_ms/docs/mtech-proposal/03-EXACT-EXECUTION-PLAN-AND-TESTS.md).
+
+| Weeks | Stage | Deliverable | Exit Gate Test |
+|---|---|---|---|
+| **Week 1** | **Stage 0** | Baseline bring-up + `-Xmx384m` RAM caps | All 6 `testscript/*.sh` pass (`Failed: 0`) |
+| **Week 1–2** | **Stage 1** | Fix `audit-service`, HTTP `409` handler, Redis `@Cacheable` | `mvn test` passes; audit DB & Redis keys verified |
+| **Week 2** | **Stage 2** | JSON logging + **Loki/Promtail** + **Alertmanager** webhook | Query logs by `X-Correlation-ID` in Loki; alert fires ≤30s |
+| **Week 3** | **Stage 3** | `sentinelops-ai` skeleton + **ChromaDB** (`bge-small-en-v1.5`) | `Recall@3 ≥ 80%` on 10 incident queries |
+| **Week 4–5** | **Stage 4** | **LangGraph 5-Agent** workflow + **Groq** + Jaeger/Loki/Prom tools | Live `customer-service` outage diagnosed accurately in ≤15s |
+| **Week 6–7** | **Stage 5** | PII scrubber, injection delimiters, citation verifier, HITL, JWT | `0%` PII leakage; injection ignored; unauth returns `401` |
+| **Week 8–9** | **Stage 6** | `k6` load generator + 8 repeatable fault-injection scripts | `100%` fault detection; `≥87.5%` Top-1 RCA; `8/8` recovery |
+| **Week 10** | **Stage 7** | Multi-model & ablation eval (**Groq vs. Gemini** & baselines) | Reproducible CSV/charts (Accuracy, MTTI, Cost, Safety) |
+| **Week 11–12** | **Stage 8** | Lean single-EC2 AWS deploy + GitHub Actions CI + Thesis | Clean EC2 `smoke-test.sh` + live 5-min demo rehearsal |
+
+---
+
+## 5. MTech Novelty Pillars (Keep Constant Across All Stages)
+
+1. **Correlation-ID Causal Multi-Modal Fusion:** Joins Prometheus metrics + Jaeger trace DAG + Loki logs + Kafka lag via `X-Correlation-ID` before calling the LLM.
+2. **Insurance Business-Impact Attribution:** Translates technical faults into domain SLA impact (e.g., *New Quotes blocked vs. Claims unaffected*).
+3. **Compliance-First Guardrails:** Deterministic PII redaction before external LLM inference, prompt-injection isolation, citation verification, and HITL gating.
+4. **Controlled Chaos & Cross-Model Ablation:** Quantitative evaluation across 8 fault types comparing Log-only, Single-RAG, Groq Multi-Agent, and Gemini Flash/Flash-Lite.
+
+---
+
+## 6. Quick Start & Existing Verification Scripts
+
+```bash
+# Start current PolicyFlow + Observability stack
+docker compose up -d --build
+
+# Run baseline verification scripts (Git Bash / WSL)
+bash testscript/smoke-test.sh
+bash testscript/policy-test.sh
+bash testscript/claims-test.sh
+bash testscript/gateway-test.sh
+bash testscript/observability-test.sh
+bash testscript/resilience-test.sh
+```
+
+**Local Ports:**
+- API Gateway: `8090` · Policy: `8080` · Customer: `8081` · Rating: `8082` · Claims: `8083` · Audit (after Stage 1): `8084` · Risk: `8000`
+- Prometheus: `9090` · Grafana: `3000` (`admin`/`admin`) · Jaeger: `16686`
+
+---
+
+## 7. Repository & LLM Planning Files
+
+- [AGENTS.md](file:///c:/Users/Arumugam/insurance_domain_ms/AGENTS.md) — Quick bootstrap context for any AI coding assistant
+- [INSTRUCTION.md](file:///c:/Users/Arumugam/insurance_domain_ms/INSTRUCTION.md) — Strict engineering rules, scope lock, guardrails, and LLM operating protocol
+- [STATE.md](file:///c:/Users/Arumugam/insurance_domain_ms/STATE.md) — Live stage tracker, current status, blockers, and exact next step
+- [docs/mtech-proposal/01-EXAMINER-PROPOSAL-GUIDE.md](file:///c:/Users/Arumugam/insurance_domain_ms/docs/mtech-proposal/01-EXAMINER-PROPOSAL-GUIDE.md) — Non-domain examiner walkthrough & 5-minute demo script
+- [docs/mtech-proposal/02-CURRENT-STATE-ASSESSMENT.md](file:///c:/Users/Arumugam/insurance_domain_ms/docs/mtech-proposal/02-CURRENT-STATE-ASSESSMENT.md) — Detailed codebase audit
+- [docs/mtech-proposal/03-EXACT-EXECUTION-PLAN-AND-TESTS.md](file:///c:/Users/Arumugam/insurance_domain_ms/docs/mtech-proposal/03-EXACT-EXECUTION-PLAN-AND-TESTS.md) — Full Stage 0–8 task list and exit gate tests

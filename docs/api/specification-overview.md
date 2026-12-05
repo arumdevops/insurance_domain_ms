@@ -1,147 +1,107 @@
 # API Specification Overview
 
-This document provides an overview of the REST APIs exposed by each service in the PolicyFlow platform.
+This document lists the actual REST APIs exposed through `api-gateway` (`:8090`) and each microservice in the **SentinelOps AI + PolicyFlow** platform.
 
-## Base Path
-All APIs follow the base path: `/api/v1/{service-name}/`
+---
 
-## Common Response Formats
+## Gateway Routing & Correlation IDs
 
-### Success Response
-```json
-{
-  "data": {...},
-  "timestamp": "2026-09-01T10:30:00Z",
-  "correlationId": "corr-123456789"
-}
-```
+- **Gateway Base URL:** `http://localhost:8090/api/...`
+- **Path Rewrite:** External `/api/<resource>` rewrites to internal `/api/api/v1/<resource>` on the Spring Boot services (because each Java service configures `server.servlet.context-path: /api` and `@RequestMapping("/api/v1/...")`).
+- **Correlation Header:** `X-Correlation-ID` (UUID). If omitted or invalid, `api-gateway` generates a UUID, forwards it downstream, logs it in MDC, includes it in Kafka events, and returns it in the response header.
+- **Authentication (Stage 5):** Lightweight JWT/API-key enforcement will be added at `api-gateway` in Stage 5 (no Keycloak).
 
-### Error Response
-```json
-{
-  "timestamp": "2026-09-01T10:30:00Z",
-  "status": 400,
-  "error": "VALIDATION_ERROR",
-  "message": "Invalid request data",
-  "path": "/api/v1/customers",
-  "correlationId": "corr-123456789"
-}
-```
+---
 
-## Customer Service
+## Customer Service (`:8081` · Gateway `/api/customers`)
 
-### Customer Management
-- `POST /api/v1/customers` - Create a new customer
-- `GET /api/v1/customers/{customerId}` - Get customer by ID
-- `PUT /api/v1/customers/{customerId}` - Update customer
-- `GET /api/v1/customers/{customerId}/vehicles` - Get customer's vehicles
-- `GET /api/v1/customers/{customerId}/policies` - Get customer's policies
-- `GET /api/v1/customers` - List customers (with pagination)
+### Customers
+- `POST /api/customers` — Create customer (`201 Created`)
+- `GET /api/customers/{customerId}` — Get customer by UUID (`200 OK` / `404 Not Found`)
+- `GET /api/customers/email/{email}` — Lookup customer by email (`200 OK` / `404 Not Found`)
+- `PUT /api/customers/{customerId}` — Update customer (`200 OK` / `404 Not Found`)
 
-### Driver Management
-- `POST /api/v1/customers/{customerId}/drivers` - Add driver to customer
-- `GET /api/v1/customers/{customerId}/drivers/{driverId}` - Get driver
-- `PUT /api/v1/customers/{customerId}/drivers/{driverId}` - Update driver
-- `DELETE /api/v1/customers/{customerId}/drivers/{driverId}` - Remove driver
+### Drivers & Vehicles
+- `POST /api/customers/{customerId}/drivers` — Add driver to customer (`201 Created`)
+- `GET /api/customers/{customerId}/drivers` — List customer drivers (`200 OK`)
+- `GET /api/customers/{customerId}/drivers/{driverId}` — Get driver (`200 OK` / `404`)
+- `GET /api/customers/{customerId}/drivers/license/{licenseNumber}` — Get driver by license (`200 OK` / `404`)
+- `PUT /api/customers/{customerId}/drivers/{driverId}` — Update driver (`200 OK` / `404`)
+- `POST /api/customers/{customerId}/vehicles` — Add vehicle (`201 Created`)
+- `GET /api/customers/{customerId}/vehicles` — List customer vehicles (`200 OK`)
+- `GET /api/customers/{customerId}/vehicles/{vehicleId}` — Get vehicle (`200 OK` / `404`)
+- `GET /api/customers/{customerId}/vehicles/vin/{vin}` — Get vehicle by VIN (`200 OK` / `404`)
+- `PUT /api/customers/{customerId}/vehicles/{vehicleId}` — Update vehicle (`200 OK` / `404`)
 
-### Vehicle Management
-- `POST /api/v1/customers/{customerId}/vehicles` - Add vehicle to customer
-- `GET /api/v1/customers/{customerId}/vehicles/{vehicleId}` - Get vehicle
-- `PUT /api/v1/customers/{customerId}/vehicles/{vehicleId}` - Update vehicle
-- `DELETE /api/v1/customers/{customerId}/vehicles/{vehicleId}` - Remove vehicle
+---
 
-## Policy Service
+## Policy Service (`:8080` · Gateway `/api/quotes`, `/api/policies`)
 
-### Quote Management
-- `POST /api/v1/quotes` - Create a new quote
-- `GET /api/v1/quotes/{quoteId}` - Get quote by ID
-- `POST /api/v1/quotes/{quoteId}/bind` - Bind quote to create policy
-- `POST /api/v1/quotes/{quoteId}/cancel` - Cancel quote
+### Quotes
+- `POST /api/quotes` — Create quote (`201 Created`; validates `customerId` synchronously against `customer-service` via Resilience4j `CustomerClient`, returning `422` if unknown or `503` if `customer-service` is down)
+- `GET /api/quotes/{id}` — Get quote (`200 OK` / `404`)
+- `POST /api/quotes/{id}/submit` — `QUOTED` → `UNDERWRITING` (`200 OK` / `409 Conflict`)
+- `POST /api/quotes/{id}/approve` — `UNDERWRITING` → `APPROVED` (`200 OK` / `409 Conflict`)
+- `POST /api/quotes/{id}/bind` — `APPROVED` → `BOUND`, creates `Policy` + `PolicyVersion` v1 (`200 OK` / `409 Conflict`)
+- `POST /api/quotes/{id}/cancel` — Reject quote if not `BOUND`/`REJECTED` (`200 OK` / `409 Conflict`)
 
-### Policy Management
-- `GET /api/v1/policies/{policyId}` - Get policy by ID
-- `GET /api/v1/policies` - List policies (with filtering)
-- `POST /api/v1/policies/{policyId}/activate` - Activate bound policy
-- `POST /api/v1/policies/{policyId}/cancel` - Cancel policy
-- `POST /api/v1/policies/{policyId}/renew` - Renew policy
-- `GET /api/v1/policies/{policyId}/versions` - Get policy version history
-- `GET /api/v1/policies/{policyId}/versions/{versionNumber}` - Get specific policy version
-- `POST /api/v1/policies/{policyId}/endorsements` - Create endorsement
+### Policies & Effective-Dated Versioning
+- `GET /api/policies/{id}` — Get policy (`200 OK` / `404`)
+- `POST /api/policies/{id}/activate` — `BOUND` → `ACTIVE` (`200 OK` / `409`)
+- `POST /api/policies/{id}/cancel` — `BOUND`/`ACTIVE` → `CANCELLED` (`200 OK` / `409`)
+- `POST /api/policies/{id}/renew` — `ACTIVE` → `RENEWED` + new `BOUND` policy (`200 OK` / `409`)
+- `GET /api/policies/{id}/versions` — List all `PolicyVersion` records (`200 OK`)
+- `GET /api/policies/{id}/versions/as-of?date=YYYY-MM-DD` — Point-in-time version lookup (`200 OK` / `404`)
+- `POST /api/policies/{id}/endorsements` — Close previous `PolicyVersion` and create new effective-dated version (`201 Created`)
 
-## Rating & Underwriting Service
+---
 
-### Eligibility & Underwriting
-- `POST /api/v1/eligibility-check` - Check eligibility for quote
-- `POST /api/v1/underwriting-decision` - Make underwriting decision
-- `POST /api/v1/calculate-premium` - Calculate premium for quote/policy
+## Rating & Underwriting Service (`:8082` · Gateway `/api/rules`)
 
-### Rule Management
-- `GET /api/v1/rules` - List all rules
-- `POST /api/v1/rules` - Create new rule
-- `GET /api/v1/rules/{ruleId}` - Get rule by ID
-- `PUT /api/v1/rules/{ruleId}` - Update rule
-- `POST /api/v1/rules/{ruleId}/versions` - Create new rule version
-- `GET /api/v1/rules/{ruleId}/versions/{versionNumber}` - Get specific rule version
-- `PUT /api/v1/rules/{ruleId}/activate` - Activate rule
-- `PUT /api/v1/rules/{ruleId}/deactivate` - Deactivate rule
+- `POST /api/rules` — Create rule (`201 Created`)
+- `GET /api/rules` — List all rules (`200 OK`)
+- `GET /api/rules/{ruleId}` — Get rule (`200 OK` / `404`)
+- `PUT /api/rules/{ruleId}` — Update rule (`200 OK` / `404`)
+- `DELETE /api/rules/{ruleId}` — Delete rule (`204 No Content`)
+- `POST /api/rules/{ruleId}/versions` — Create rule version (`201 Created`)
+- `GET /api/rules/{ruleId}/versions` — List rule versions (`200 OK`)
+- `GET /api/rules/versions/{versionId}` — Get rule version (`200 OK` / `404`)
+- `POST /api/rules/evaluate/quote` — Evaluate active rules for a quote and persist `RuleExecution` records (`200 OK`)
 
-## Claims Service
+---
 
-### Claim Management
-- `POST /api/v1/claims` - Submit new claim (FNOL)
-- `GET /api/v1/claims/{claimId}` - Get claim by ID
-- `GET /api/v1/claims` - List claims (with filtering)
-- `POST /api/v1/claims/{claimId}/submit` - Submit claim for processing
-- `POST /api/v1/claims/{claimId}/approve` - Approve claim
-- `POST /api/v1/claims/{claimId}/reject` - Reject claim
-- `POST /api/v1/claims/{claimId}/settle` - Settle claim
-- `GET /api/v1/claims/{claimId}/timeline` - Get claim processing timeline
+## Claims Service (`:8083` · Gateway `/api/claims`)
 
-### Coverage Verification
-- `POST /api/v1/claims/{claimId}/verify-coverage` - Verify coverage for claim
+- `POST /api/claims` — Submit FNOL claim (`200 OK`; validates policy ownership and claimable status via Resilience4j `PolicyClient`, returning `422` if invalid or `503` if `policy-service` is down)
+- `GET /api/claims/{claimId}` — Get claim by ID (`200 OK` / `404`)
 
-## Risk/Fraud Service
+---
 
-### Risk Assessment
-- `POST /api/v1/risk-assessment` - Perform risk assessment on claim
-- `GET /api/v1/risk-assessment/{claimId}` - Get risk assessment for claim
-- `POST /api/v1/risk-assessment/{claimId}/reevaluate` - Re-evaluate risk
+## Risk Service (`:8000` · Python FastAPI)
 
-## Audit Service
+- `POST /risk-assessment` — Compute risk score for `claimId` (`200 OK`)
+- `GET /risk-assessment/{claim_id}` — Get stored risk assessment (`200 OK` / `404`)
+- `GET /health` — Health check (`200 OK`)
+- `GET /metrics` — Prometheus metrics
 
-### Audit Queries
-- `GET /api/v1/audit/events` - Query audit events (with filtering)
-- `GET /api/v1/audit/entities/{entityType}/{entityId}/timeline` - Get timeline for entity
-- `GET /api/v1/audit/entities/{entityType}/{entityId}/versions` - Get versions of entity
+---
 
-## Common Parameters
+## Audit Service (`:8084` · Gateway `/api/audit` · Stage 1 Fix Target)
 
-### Pagination
-- `page`: Page number (default: 0)
-- `size`: Page size (default: 20)
-- `sort`: Sort field (default: createdAt,desc)
+- `POST /api/audit/events` — Record audit event (`200 OK`)
+- `GET /api/audit/events/{eventId}` — Get audit event (`200 OK` / `404`)
+- `GET /api/audit/aggregates/{aggregateType}/{aggregateId}/events` — Get aggregate timeline (`200 OK`)
+- `GET /api/audit/events/type/{eventType}` — Filter by event type (`200 OK`)
+- `GET /api/audit/events/correlation/{correlationId}` — Filter by correlation ID (`200 OK`)
+- `POST /api/audit/processed` — Mark event ID processed (`200 OK`)
+- `GET /api/audit/processed/{eventId}` — Check idempotency status (`200 OK`)
 
-### Filtering
-Most list endpoints support filtering via query parameters:
-- `createdAfter`: ISO date timestamp
-- `createdBefore`: ISO date timestamp
-- `status`: Status enum value
-- `customerId`: Filter by customer ID
+---
 
-## Idempotency
-POST endpoints support idempotency via the `Idempotency-Key` header:
-```
-Idempotency-Key: <unique-uuid>
-```
+## SentinelOps AI Service (`:8001` · Target in Stages 3–5)
 
-## Authentication
-All endpoints require JWT authentication via Authorization header:
-```
-Authorization: Bearer <jwt-token>
-```
-
-Roles and permissions:
-- CUSTOMER: Access own resources
-- UNDERWRITER: Access underwriting and rule management
-- CLAIMS_ADJUSTER: Access claim processing
-- ADMIN: Full access
+- `POST /webhook/alert` — Receives Prometheus Alertmanager notifications and launches the LangGraph triage workflow
+- `POST /triage` — Manually trigger incident triage for a service / `correlationId` / time window
+- `GET /incidents` & `GET /incidents/{incidentId}` — Inspect stored RCA, business impact, and verified citations
+- `POST /incidents/{incidentId}/approve` — Human-in-the-Loop (HITL) approval endpoint for queued remediation actions
+- `GET /health` & `GET /metrics` — Service health and AIOps telemetry (MTTI, token usage, guardrail blocks)

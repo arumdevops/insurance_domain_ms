@@ -1,86 +1,55 @@
 sequenceDiagram
-    participant C as Customer
-    participant CS as Customer Service
-    participant PS as Policy Service
-    participant RU as Rating & Underwriting Service
-    participant Claims as Claims Service
-    participant RS as Risk/Fraud Service
-    participant AS as Audit Service
+    participant Client as Client / k6 Load
+    participant GW as API Gateway (:8090)
+    participant CS as Customer Service (:8081)
+    participant PS as Policy Service (:8080)
+    participant RS as Rating Service (:8082)
+    participant Claims as Claims Service (:8083)
+    participant Risk as Risk Service (:8000)
     participant Kafka as Apache Kafka
-    participant DB as PostgreSQL
+    participant Audit as Audit Service (:8084)
+    participant Obs as Prom + Jaeger + Loki
+    participant AI as SentinelOps AI (:8001)
 
-    %% Quote Flow
-    C->>CS: POST /customers (Register)
-    CS-->>C: 201 Created (customerId)
+    %% Healthy Insurance Flow
+    Client->>GW: POST /api/customers
+    Note over GW: Stamps X-Correlation-ID
+    GW->>CS: POST /api/api/v1/customers
+    CS-->>GW: 201 Created (customerId)
+    CS->>Kafka: CustomerCreatedEvent (correlationId)
 
-    C->>PS: POST /quotes (with customerId, vehicleInfo)
-    PS->>CS: GET /customers/{customerId} (Validate)
-    CS-->>PS: 200 OK (Customer data)
-    PS->>RU: POST /eligibility-check
-    RU->>PS: 200 OK (Eligible)
-    PS->>RU: POST /calculate-premium
-    RU->>PS: 200 OK (Premium amount)
-    PS-->>C: 201 Created (quoteId)
-    PS->>Kafka: Publish QuoteCreatedEvent
-    Kafka->>AS: Consume QuoteCreatedEvent
-    AS->>DB: Store Audit Record
+    Client->>GW: POST /api/rules/evaluate/quote
+    GW->>RS: Evaluate active rules (Redis + Postgres)
+    RS-->>GW: 200 OK (Decision + Factor)
 
-    %% Underwriting & Binding
-    C->>PS: POST /quotes/{quoteId}/bind
-    PS->>RU: POST /underwriting-decision
-    RU->>PS: 200 OK (Approved)
-    PS->>Kafka: Publish QuoteApprovedEvent
-    Kafka->>AS: Consume QuoteApprovedEvent
-    AS->>DB: Store Audit Record
-    PS->>Kafka: Publish PolicyBoundEvent
-    Kafka->>AS: Consume PolicyBoundEvent
-    AS->>DB: Store Audit Record
+    Client->>GW: POST /api/quotes
+    GW->>PS: POST /api/api/v1/quotes
+    PS->>CS: GET /api/v1/customers/{id} (Resilience4j)
+    CS-->>PS: 200 OK
+    PS-->>GW: 201 Created (quoteId)
+    PS->>Kafka: QuoteCreatedEvent (correlationId)
 
-    %% Policy Activation
-    C->>PS: POST /policies/{policyId}/activate
-    PS->>Kafka: Publish PolicyActivatedEvent
-    Kafka->>AS: Consume PolicyActivatedEvent
-    AS->>DB: Store Audit Record
-    PS-->>C: 200 OK (Policy Active)
+    Client->>GW: POST /api/quotes/{id}/submit -> approve -> bind
+    PS->>Kafka: QuoteApprovedEvent, PolicyBoundEvent
 
-    %% Claim Flow
-    C->>Claims: POST /claims (FNOL)
-    Claims->>PS: GET /policies/{policyId} (Validate coverage)
-    PS-->>Claims: 200 OK (Policy active & valid)
-    Claims->>Kafka: Publish ClaimCreatedEvent
-    Kafka->>RS: Consume ClaimCreatedEvent
-    Kafka->>AS: Consume ClaimCreatedEvent
-    RS->>Claims: POST /risk-assessment/{claimId} (Callback or poll)
-    Claims-->>RS: 200 OK (Risk score: 0.87, Level: HIGH)
-    Claims->>Kafka: Publish ClaimRiskEvaluatedEvent
-    Kafka->>AS: Consume ClaimRiskEvaluatedEvent
-    AS->>DB: Store Audit Record
-    Claims->>Kafka: Publish ClaimUnderReviewEvent
-    Kafka->>AS: Consume ClaimUnderReviewEvent
-    AS->>DB: Store Audit Record
+    Client->>GW: POST /api/claims (FNOL)
+    GW->>Claims: POST /api/api/v1/claims
+    Claims->>PS: GET /api/v1/policies/{id} (Resilience4j)
+    PS-->>Claims: 200 OK (Valid policy)
+    Claims->>Kafka: ClaimCreatedEvent (correlationId)
+    Kafka->>Risk: Consume ClaimCreatedEvent
+    Risk->>Kafka: Produce RiskEvaluatedEvent
+    Kafka->>Audit: Consume domain events -> audit_events
 
-    %% Manual Review (High Risk)
-    C->>Claims: GET /claims/{claimId} (Check status)
-    Claims-->>C: 200 OK (Status: UNDER_REVIEW)
-    %% Adjuster would review and approve/reject
-    Claims->>Kafka: Publish ClaimApprovedEvent
-    Kafka->>AS: Consume ClaimApprovedEvent
-    AS->>DB: Store Audit Record
-    Claims-->>C: 200 OK (Claim Approved)
-
-    %% Settlement
-    C->>Claims: POST /claims/{claimId}/settle
-    Claims->>Kafka: Publish ClaimSettledEvent
-    Kafka->>AS: Consume ClaimSettledEvent
-    AS->>DB: Store Audit Record
-    Claims-->>C: 200 OK (Settlement processed)
-
-    %% Policy Versioning (Endorsement)
-    C->>PS: POST /policies/{policyId}/endorsements
-    PS->>Kafka: Publish EndorsementCreatedEvent
-    Kafka->>AS: Consume EndorsementCreatedEvent
-    AS->>DB: Store Audit Record
-    PS->>Kafka: Publish PolicyVersionCreatedEvent
-    Kafka->>AS: Consume PolicyVersionCreatedEvent
-    AS->>DB: Store Audit Record
-    PS-->>C: 201 Created (New policy version)
+    %% Real-Time Incident Triage Flow (SentinelOps AI)
+    Note over CS,AI: Fault Scenario: Customer Service Down
+    Client->>GW: POST /api/quotes
+    GW->>PS: Forward request
+    PS->>CS: CustomerClient (Timeout/503 -> Breaker OPEN)
+    PS-->>GW: 503 Service Unavailable
+    PS-->>Obs: OTel span error + JSON log + CircuitBreakerOpen metric
+    Obs->>AI: Alertmanager Webhook (<30s)
+    AI->>Obs: Query PromQL + Jaeger traces + Loki logs by correlationId
+    AI->>AI: RAG (ChromaDB) + PII Redaction Guardrail
+    AI->>AI: Groq RCA + Business Impact + Citation Verify
+    AI-->>Client: Incident Report + HITL Remediation Queue

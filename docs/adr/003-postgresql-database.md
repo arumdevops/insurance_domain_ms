@@ -28,7 +28,7 @@ We will use PostgreSQL as the primary relational database for all Java-based ser
 - Well-suited for the relational nature of insurance data (customers, policies, claims)
 - Supports optimistic locking through native version fields
 - Good integration with Spring Data JPA and Hibernate
-- Available as managed service on AWS (RDS Aurora PostgreSQL)
+- Runs cleanly in a single containerized PostgreSQL instance with isolated databases (`customerservice`, `policyservice`, `ratingservice`, `claimsservice`, `auditservice`, `sentinelops`)
 
 ### Drawbacks
 - Vertical scaling limits compared to some NoSQL solutions
@@ -43,7 +43,7 @@ We will use PostgreSQL as the primary relational database for all Java-based ser
 - Implement proper indexing strategies based on query patterns
 - Use connection timeout and retry mechanisms
 - Consider CQRS architecture for read-heavy operations if needed
-- Utilize AWS RDS for managed backups, patching, and scaling
+- Run a single PostgreSQL container with `postgres-exporter` monitoring connection pools rather than provisioning expensive AWS RDS instances within the ₹0–₹1,000/month budget
 
 ## Related Decisions
 - ADR-001: Microservices Architecture (each service owns its database)

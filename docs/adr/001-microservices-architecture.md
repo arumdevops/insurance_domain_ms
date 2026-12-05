@@ -13,13 +13,15 @@ We need to decide on the architectural style for PolicyFlow. The options conside
 The requirements specify a need to demonstrate distributed systems, cloud-native development, and independent service deployment.
 
 ## Decision
-We will use a microservices architecture with approximately 5-6 services, each owning a distinct business domain:
-1. Customer Service
-2. Policy Service  
-3. Rating & Underwriting Service
-4. Claims Service
-5. Risk/Fraud Service
-6. Audit/Workflow Service
+We will use a microservices architecture with focused domain services plus an API Gateway and an Agentic AIOps service:
+1. API Gateway (`api-gateway`)
+2. Customer Service (`customer-service`)
+3. Policy Service (`policy-service`)
+4. Rating Service (`rating-service`)
+5. Claims Service (`claims-service`)
+6. Risk/Fraud Service (`risk-service`)
+7. Audit Service (`audit-service`)
+8. SentinelOps AI Service (`sentinelops-ai`, Stages 3–5)
 
 ## Consequences
 
@@ -40,12 +42,11 @@ We will use a microservices architecture with approximately 5-6 services, each o
 - Potential for data duplication across services
 
 ## Mitigation Strategies
-- Use Kubernetes for orchestration to manage operational complexity
-- Implement comprehensive monitoring and observability
-- Use saga patterns or event-driven consistency where strong consistency isn't required
-- Invest in contract testing and integration testing strategies
-- Leverage cloud managed services where possible (managed Kafka, managed databases)
-- Implement circuit breakers and bulkheads for fault tolerance
+- Use Docker Compose locally (with JVM heap bounds `-Xmx384m` for 16 GB RAM) and a single lean EC2 instance on AWS (no EKS/Kubernetes to keep cost within ₹0–₹1,000/month)
+- Implement comprehensive monitoring and observability (Prometheus, Grafana, Jaeger, Loki, OpenTelemetry)
+- Use event-driven consistency and `X-Correlation-ID` propagation across HTTP and Kafka
+- Implement Resilience4j timeouts, retries, and circuit breakers for synchronous calls
+- Validate end-to-end flows with automated smoke and fault-injection scripts
 
 ## Related Decisions
 - ADR-002: Kafka for asynchronous domain events

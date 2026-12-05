@@ -1,239 +1,60 @@
 # Repository Structure
 
-```
-policyflow/
+Actual structure of `c:\Users\Arumugam\insurance_domain_ms` aligned with the **SentinelOps AI + PolicyFlow** MTech scope.
+
+```text
+insurance_domain_ms/
+├── AGENTS.md                        # AI assistant bootstrap entrypoint
+├── INSTRUCTION.md                   # Locked tech stack, constraints & guardrails
+├── STATE.md                         # Active stage, blockers & exact next command
+├── README.md                        # End-to-end 2-loop flow & 12-week plan
+├── docker-compose.yml               # Local stack (services, Kafka, Postgres, Redis, OTel/Jaeger, Prom, Grafana)
+├── docker/
+│   └── postgres-init/
+│       └── init.sql                 # Creates per-service PostgreSQL DBs
+├── observability/
+│   ├── prometheus/
+│   │   ├── prometheus.yml           # Scrape targets (Java services, gateway, risk, exporters)
+│   │   └── alerts.yml               # 8 alert rules (ServiceDown, High5xxRate, CircuitBreakerOpen, etc.)
+│   └── grafana/
+│       ├── provisioning/            # Datasources & dashboard provisioning
+│       └── dashboards/
+│           └── policyflow-overview.json
 ├── services/
-│   ├── customer-service/
-│   │   ├── src/
-│   │   │   ├── main/
-│   │   │   │   ├── java/
-│   │   │   │   │   └── com/
-│   │   │   │   │       └── policyflow/
-│   │   │   │   │           └── customerservice/
-│   │   │   │   │               ├── domain/
-│   │   │   │   │               │   ├── model/
-│   │   │   │   │               │   │   ├── Customer.java
-│   │   │   │   │               │   │   ├── Driver.java
-│   │   │   │   │               │   │   └── Vehicle.java
-│   │   │   │   │               │   ├── repository/
-│   │   │   │   │               │   │   ├── CustomerRepository.java
-│   │   │   │   │               │   │   ├── DriverRepository.java
-│   │   │   │   │               │   │   └── VehicleRepository.java
-│   │   │   │   │               │   └── event/
-│   │   │   │   │               │       ├── CustomerCreatedEvent.java
-│   │   │   │   │               │       └── CustomerUpdatedEvent.java
-│   │   │   │   │               ├── application/
-│   │   │   │   │               │   ├── service/
-│   │   │   │   │               │   │   ├── CustomerService.java
-│   │   │   │   │               │   │   ├── DriverService.java
-│   │   │   │   │               │   │   └── VehicleService.java
-│   │   │   │   │               │   ├── dto/
-│   │   │   │   │               │   │   ├── CustomerDto.java
-│   │   │   │   │               │   │   ├── DriverDto.java
-│   │   │   │   │               │   │   └── VehicleDto.java
-│   │   │   │   │               │   └── usecase/
-│   │   │   │   │               │       ├── CreateCustomerUseCase.java
-│   │   │   │   │               │       └── UpdateCustomerUseCase.java
-│   │   │   │   │               ├── infrastructure/
-│   │   │   │   │               │   ├── config/
-│   │   │   │   │               │   │   ├── DatabaseConfig.java
-│   │   │   │   │               │   ├── kafka/
-│   │   │   │   │               │   │   ├── CustomerEventPublisher.java
-│   │   │   │   │               │   │   └── CustomerEventConsumer.java
-│   │   │   │   │               │   └── web/
-│   │   │   │   │               │       ├── controller/
-│   │   │   │   │               │       │   ├── CustomerController.java
-│   │   │   │   │               │       │   ├── DriverController.java
-│   │   │   │   │               │       │   └── VehicleController.java
-│   │   │   │   │               │       └── config/
-│   │   │   │   │               │           ├── SecurityConfig.java
-│   │   │   │   │               │           └── WebConfig.java
-│   │   │   │   │               └── exception/
-│   │   │   │   │                   ├── CustomerNotFoundException.java
-│   │   │   │   │                   └── GlobalExceptionHandler.java
-│   │   │   │   └── resources/
-│   │   │   │       ├── application.yml
-│   │   │   │       ├── db/
-│   │   │   │       │   └── migration/
-│   │   │   │       │       ├── V1__init_customer_schema.sql
-│   │   │   │       │       └── V2__add_indexes.sql
-│   │   │   │       └── logback-spring.xml
-│   │   │   └── test/
-│   │   │       ├── java/
-│   │   │       │   └── com/
-│   │   │       │       └── policyflow/
-│   │   │       │           └── customerservice/
-│   │   │       │               ├── domain/
-│   │   │       │               │   └── ... (unit tests)
-│   │   │       │               ├── application/
-│   │   │       │               │   └── ... (service tests)
-│   │   │       │               └── infrastructure/
-│   │   │       │                   └── ... (integration tests)
-│   │   │       └── resources/
-│   │   │           └── application-test.yml
-│   │   ├── pom.xml
-│   │   └── Dockerfile
-│   ├── policy-service/
-│   │   ├── src/
-│   │   │   └── ... (similar structure)
-│   │   ├── pom.xml
-│   │   └── Dockerfile
-│   ├── rating-service/
-│   │   ├── src/
-│   │   │   └── ... (similar structure + rule engine)
-│   │   ├── pom.xml
-│   │   └── Dockerfile
-│   ├── claims-service/
-│   │   ├── src/
-│   │   │   └── ... (similar structure)
-│   │   ├── pom.xml
-│   │   └── Dockerfile
-│   ├── audit-service/
-│   │   ├── src/
-│   │   │   └── ... (similar structure)
-│   │   ├── pom.xml
-│   │   └── Dockerfile
-│   └── risk-service/
-│       ├── src/
-│       │   ├── main/
-│       │   │   └── python/
-│       │   │       ├── app/
-│       │   │       │   ├── api/
-│       │   │       │   │   ├── routes.py
-│       │   │       │   │   └── models.py
-│       │   │       │   ├── core/
-│       │   │       │   │   ├── config.py
-│       │   │       │   │   └── ml_model.py
-│       │   │       │   └── utils/
-│       │   │       │       └── helpers.py
-│       │   │       └── Dockerfile
-│       │   └── test/
- │       │       └── ... (python tests)
-│       ├── requirements.txt
-│       └── Dockerfile
-├── frontend/
-│   ├── src/
-│   │   ├── components/
-│   │   ├── pages/
-│   │   ├── services/
-│   │   ├── hooks/
-│   │   ├── utils/
-│   │   ├── styles/
-│   │   └── context/
-│   ├── package.json
-│   ├── next.config.js
-│   ├── tailwind.config.js
-│   └── Dockerfile
-├── infrastructure/
-│   ├── docker/
-│   │   ├── docker-compose.yml
-│   │   └── Dockerfiles/
-│   ├── kubernetes/
-│   │   ├── bases/
-│   │   │   ├── customer-service/
-│   │   │   ├── policy-service/
-│   │   │   ├── rating-service/
-│   │   │   ├── claims-service/
-│   │   │   ├── audit-service/
-│   │   │   └── risk-service/
-│   │   └── overlays/
-│   │       ├── development/
-│   │       └── production/
-│   ├── helm/
-│   │   └── policyflow/
-│   │       ├── Chart.yaml
-│   │       ├── values.yaml
-│   │       ├── templates/
-│   │       │   ├── deployments/
-│   │       │   ├── services/
-│   │       │   ├── ingresses/
-│   │       │   └── configmaps/
-│   │       └── charts/
-│   └── terraform/
-│       ├── main.tf
-│       ├── variables.tf
-│       ├── outputs.tf
-│       └── modules/
-│           ├── eks/
-│           ├── rds/
-│           ├── redis/
-│           └── s3/
-├── docs/
-│   ├── architecture/
-│   ├── api/
-│   ├── adr/
-│   ├── database/
-│   └── events/
-├── load-tests/
-│   ├── scripts/
-│   └── results/
-├── .github/
-│   └── workflows/
-│       ├── ci.yml
-│       ├── cd.yml
-│       └── security.yml
-├── docker-compose.yml
-├── README.md
-└── LICENSE
+│   ├── api-gateway/                 # Spring Cloud Gateway (:8090) + CorrelationIdGatewayFilter
+│   ├── customer-service/            # Spring Boot (:8081): Customer, Driver, Vehicle + Kafka producer/consumer
+│   ├── policy-service/              # Spring Boot (:8080): Quote, Policy, PolicyVersion, Endorsement + CustomerClient
+│   ├── rating-service/              # Spring Boot (:8082): Rule, RuleVersion, RuleExecution (+ Redis config)
+│   ├── claims-service/              # Spring Boot (:8083): Claim FNOL + PolicyClient + Kafka producer
+│   ├── audit-service/               # Spring Boot (:8084): Kafka AuditEvent consumer [Stage 1 fix pending]
+│   ├── risk-service/                # Python FastAPI (:8000): claim.events -> risk.events POC + /metrics
+│   └── sentinelops-ai/              # [Target: Stages 3–5] Python FastAPI + LangGraph + ChromaDB + Groq + Guardrails
+├── testscript/
+│   ├── smoke-test.sh                # Customer + Rating end-to-end checks
+│   ├── policy-test.sh               # Quote -> Bind -> Activate -> Endorse -> As-Of -> Cancel
+│   ├── claims-test.sh               # FNOL + PolicyClient cross-service validation
+│   ├── gateway-test.sh              # Gateway routing + X-Correlation-ID across logs & Kafka
+│   ├── resilience-test.sh           # Stops customer-service, checks 503 + CircuitBreaker open + recovery
+│   └── observability-test.sh        # Verifies Prometheus targets, Grafana, Jaeger
+└── docs/
+    ├── summary.md                   # Concise project summary
+    ├── adr/                         # Architecture Decision Records (001–008)
+    ├── api/                         # REST API specification overview
+    ├── architecture/                # Mermaid diagrams, roadmap & repository structure
+    ├── database/                    # SQL schemas & service data ownership
+    └── mtech-proposal/              # Examiner guide, current state assessment, Stage 0–8 plan & tests
 ```
 
-## Service Internal Structure
+## Java Service Internal Layout
 
-Each Java service follows a hexagonal/clean architecture approach:
+Every Spring Boot microservice under `services/*` uses a three-layer package layout:
 
-1. **domain/** - Core business logic and entities
-   - model/ - JPA entities and domain objects
-   - repository/ - Spring Data JPA repositories
-   - event/ - Domain events published to Kafka
+1. **`domain/`** — JPA entities (`model/`), Spring Data repositories (`repository/`), and Kafka domain events (`event/`).
+2. **`application/`** — Transactional service classes (`service/`), DTOs (`dto/`), and MapStruct mappers (`mapper/`).
+3. **`infrastructure/`** — REST controllers (`web/controller/`), `CorrelationIdFilter` (`web/`), Resilience4j HTTP clients (`client/`), and Kafka producers/consumers (`kafka/`).
+4. **`resources/`** — `application.yml` (with `server.servlet.context-path: /api` and Actuator/Prometheus config).
 
-2. **application/** - Application services and use cases
-   - service/ - Business logic services
-   - dto/ - Data Transfer Objects for API
-   - usecase/ - Specific business operations
+## Python Services
 
-3. **infrastructure/** - Technical concerns
-   - config/ - Spring configuration classes
-   - kafka/ - Kafka producers and consumers
-   - web/ - REST controllers and web configuration
-   - exception/ - Custom exceptions and handlers
-
-4. **resources/** - Configuration files
-   - application.yml - Spring Boot configuration
-   - db/migration/ - Flyway SQL migrations
-   - logback-spring.xml - Logging configuration
-
-## Technology-Specific Structures
-
-### Risk Service (Python)
-- app/api/ - FastAPI routes and models
-- app/core/ - Core business logic and ML model
-- app/utils/ - Utility functions
-- requirements.txt - Python dependencies
-
-### Frontend
-- components/ - Reusable React components
-- pages/ - Next.js pages (routes)
-- services/ - API service clients
-- hooks/ - Custom React hooks
-- utils/ - Utility functions
-- styles/ - CSS and Tailwind configuration
-- context/ - React context providers
-
-## Build Artifacts
-
-Each service produces:
-- Docker image (published to ECR)
-- Kubernetes manifests (via Helm chart)
-- JAR file (for Java services) or Python package
-
-## Dependency Management
-
-- Java services use Maven (pom.xml)
-- Python service uses pip (requirements.txt)
-- Frontend uses npm/yarn (package.json)
-
-## Configuration
-
-- Environment-specific configuration via application-{profile}.yml
-- Kubernetes ConfigMaps and Secrets for deployment
-- Terraform variables for infrastructure
+- **`services/risk-service/`**: FastAPI (`src/main/python/app/main.py`) with `confluent-kafka` and `prometheus-fastapi-instrumentator`.
+- **`services/sentinelops-ai/`** *(Stages 3–5)*: FastAPI + LangGraph state machine, ChromaDB (`BAAI/bge-small-en-v1.5`), pluggable LLM provider (**Groq** baseline, **Gemini** eval in Stage 7), telemetry tools (Prometheus/Loki/Jaeger), and PII/citation/HITL guardrails.
