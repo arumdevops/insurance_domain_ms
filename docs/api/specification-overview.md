@@ -9,7 +9,7 @@ This document lists the actual REST APIs exposed through `api-gateway` (`:8090`)
 - **Gateway Base URL:** `http://localhost:8090/api/...`
 - **Path Rewrite:** External `/api/<resource>` rewrites to internal `/api/api/v1/<resource>` on the Spring Boot services (because each Java service configures `server.servlet.context-path: /api` and `@RequestMapping("/api/v1/...")`).
 - **Correlation Header:** `X-Correlation-ID` (UUID). If omitted or invalid, `api-gateway` generates a UUID, forwards it downstream, logs it in MDC, includes it in Kafka events, and returns it in the response header.
-- **Authentication (Stage 5):** Lightweight JWT/API-key enforcement will be added at `api-gateway` in Stage 5 (no Keycloak).
+- **Authentication (Stage 6):** A simple API-key filter will be added at `api-gateway` in Stage 6 (no Keycloak, no full JWT).
 
 ---
 
@@ -86,19 +86,12 @@ This document lists the actual REST APIs exposed through `api-gateway` (`:8090`)
 
 ---
 
-## Audit Service (`:8084` · Gateway `/api/audit` · Stage 1 Fix Target)
+## Audit Service (parked)
 
-- `POST /api/audit/events` — Record audit event (`200 OK`)
-- `GET /api/audit/events/{eventId}` — Get audit event (`200 OK` / `404`)
-- `GET /api/audit/aggregates/{aggregateType}/{aggregateId}/events` — Get aggregate timeline (`200 OK`)
-- `GET /api/audit/events/type/{eventType}` — Filter by event type (`200 OK`)
-- `GET /api/audit/events/correlation/{correlationId}` — Filter by correlation ID (`200 OK`)
-- `POST /api/audit/processed` — Mark event ID processed (`200 OK`)
-- `GET /api/audit/processed/{eventId}` — Check idempotency status (`200 OK`)
-
+Removed from the stack and the gateway; see ADR-009. Its endpoints are no longer exposed.
 ---
 
-## SentinelOps AI Service (`:8001` · Target in Stages 3–5)
+## SentinelOps AI Service (`:8001` · Target in Stages 4–6)
 
 - `POST /webhook/alert` — Receives Prometheus Alertmanager notifications and launches the LangGraph triage workflow
 - `POST /triage` — Manually trigger incident triage for a service / `correlationId` / time window

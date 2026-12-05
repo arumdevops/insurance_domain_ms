@@ -26,9 +26,9 @@ insurance_domain_ms/
 │   ├── policy-service/              # Spring Boot (:8080): Quote, Policy, PolicyVersion, Endorsement + CustomerClient
 │   ├── rating-service/              # Spring Boot (:8082): Rule, RuleVersion, RuleExecution (+ Redis config)
 │   ├── claims-service/              # Spring Boot (:8083): Claim FNOL + PolicyClient + Kafka producer
-│   ├── audit-service/               # Spring Boot (:8084): Kafka AuditEvent consumer [Stage 1 fix pending]
+│   ├── audit-service/               # Parked (see ADR-009); not in compose
 │   ├── risk-service/                # Python FastAPI (:8000): claim.events -> risk.events POC + /metrics
-│   └── sentinelops-ai/              # [Target: Stages 3–5] Python FastAPI + LangGraph + ChromaDB + Groq + Guardrails
+│   └── sentinelops-ai/              # [Target: Stages 4–6] Python FastAPI + LangGraph + ChromaDB + Groq + Guardrails
 ├── testscript/
 │   ├── smoke-test.sh                # Customer + Rating end-to-end checks
 │   ├── policy-test.sh               # Quote -> Bind -> Activate -> Endorse -> As-Of -> Cancel
@@ -57,4 +57,4 @@ Every Spring Boot microservice under `services/*` uses a three-layer package lay
 ## Python Services
 
 - **`services/risk-service/`**: FastAPI (`src/main/python/app/main.py`) with `confluent-kafka` and `prometheus-fastapi-instrumentator`.
-- **`services/sentinelops-ai/`** *(Stages 3–5)*: FastAPI + LangGraph state machine, ChromaDB (`BAAI/bge-small-en-v1.5`), pluggable LLM provider (**Groq** baseline, **Gemini** eval in Stage 7), telemetry tools (Prometheus/Loki/Jaeger), and PII/citation/HITL guardrails.
+- **`services/sentinelops-ai/`** *(Stages 4–6)*: FastAPI + LangGraph state machine, ChromaDB (`BAAI/bge-small-en-v1.5`), pluggable LLM provider (**Groq** baseline, **Gemini** eval in Stage 7), telemetry tools (Prometheus/Loki/Jaeger), and PII/citation/HITL guardrails.

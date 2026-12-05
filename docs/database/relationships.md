@@ -14,9 +14,9 @@ PolicyFlow uses a **database-per-service** pattern on PostgreSQL (`init.sql` ini
 | **Policy Service** | `quotes`, `policies`, `policy_versions`, `endorsements` | `customer_id` (validated synchronously via `CustomerClient`) |
 | **Rating Service** | `rules`, `rule_versions`, `rule_executions` | `context_id` (e.g., `quote_id`) |
 | **Claims Service** | `claims` | `policy_id`, `customer_id` (validated synchronously via `PolicyClient`) |
-| **Audit Service** *(Stage 1 fix)* | `audit_events`, `processed_events` | Consumes Kafka events via JSON (`correlation_id`, `aggregate_id`) |
+| **Audit Service** *(parked)* | not deployed | Out of scope, see ADR-009 |
 | **Risk Service** | In-memory POC (`risk_assessments` dict) | `claim_id` from `claim.events` |
-| **SentinelOps AI** *(Stages 3–5)* | `incidents`, `remediation_approvals` + ChromaDB vectors | `correlation_id`, `trace_id`, service names |
+| **SentinelOps AI** *(Stages 4–6)* | `incidents`, `remediation_approvals` + ChromaDB vectors | `correlation_id`, `trace_id`, service names |
 
 ---
 
@@ -29,12 +29,12 @@ PolicyFlow uses a **database-per-service** pattern on PostgreSQL (`init.sql` ini
 *(Note: `policy-service` currently accepts `premiumAmount` directly in `QuoteRequest` and does not call `rating-service` synchronously; `rating-service` is invoked via `/api/rules/evaluate/quote`.)*
 
 ### Asynchronous Kafka Events
-- **`customer.events`**: `CustomerCreatedEvent`, `CustomerUpdatedEvent` (consumed by `policy-service` and `audit-service`).
-- **`policy.events`**: `QuoteCreatedEvent`, `QuoteApprovedEvent`, `PolicyBoundEvent`, `PolicyActivatedEvent`, `PolicyVersionCreatedEvent` (consumed by `audit-service`).
-- **`claim.events`**: `ClaimCreatedEvent` (consumed by `risk-service` and `audit-service`).
-- **`risk.events`**: Produced by `risk-service` after scoring `ClaimCreatedEvent` (consumed by `audit-service`).
+- **`customer.events`**: `CustomerCreatedEvent`, `CustomerUpdatedEvent` (consumed by `policy-service`).
+- **`policy.events`**: `QuoteCreatedEvent`, `QuoteApprovedEvent`, `PolicyBoundEvent`, `PolicyActivatedEvent`, `PolicyVersionCreatedEvent` (no in-repo consumer).
+- **`claim.events`**: `ClaimCreatedEvent` (consumed by `risk-service`).
+- **`risk.events`**: Produced by `risk-service` after scoring `ClaimCreatedEvent` (no in-repo consumer).
 
-Every Kafka payload embeds `correlationId` (`X-Correlation-ID`), allowing **Audit Service** and **SentinelOps AI** to reconstruct end-to-end transaction timelines without shared databases.
+Every Kafka payload embeds `correlationId` (`X-Correlation-ID`), allowing **SentinelOps AI** to reconstruct end-to-end transaction timelines without shared databases.
 
 ---
 

@@ -20,8 +20,8 @@ We will use a microservices architecture with focused domain services plus an AP
 4. Rating Service (`rating-service`)
 5. Claims Service (`claims-service`)
 6. Risk/Fraud Service (`risk-service`)
-7. Audit Service (`audit-service`)
-8. SentinelOps AI Service (`sentinelops-ai`, Stages 3–5)
+7. Audit Service (`audit-service`, parked, see ADR-009)
+8. SentinelOps AI Service (`sentinelops-ai`, Stages 4–6)
 
 ## Consequences
 
@@ -42,7 +42,7 @@ We will use a microservices architecture with focused domain services plus an AP
 - Potential for data duplication across services
 
 ## Mitigation Strategies
-- Use Docker Compose locally (with JVM heap bounds `-Xmx384m` for 16 GB RAM) and a single lean EC2 instance on AWS (no EKS/Kubernetes to keep cost within ₹0–₹1,000/month)
+- Use Docker Compose locally (with JVM heap bounds `-Xmx384m` for the 8 GB / 4 CPU Docker limit) and a single lean EC2 instance on AWS (no EKS/Kubernetes to keep cost within ₹0–₹1,000/month)
 - Implement comprehensive monitoring and observability (Prometheus, Grafana, Jaeger, Loki, OpenTelemetry)
 - Use event-driven consistency and `X-Correlation-ID` propagation across HTTP and Kafka
 - Implement Resilience4j timeouts, retries, and circuit breakers for synchronous calls

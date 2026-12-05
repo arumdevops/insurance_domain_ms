@@ -57,7 +57,7 @@ TELEMETRY & OBSERVABILITY BUS (Metrics + Traces + Logs)
                ──► Grafana (:3000)                                [Unified Dashboards]
 
 ====================================================================================
-LOOP B: SENTINELOPS AI TRIAGE LAYER (Stages 3–5 · LangGraph + ChromaDB + Groq)
+LOOP B: SENTINELOPS AI TRIAGE LAYER (Stages 4–6 · LangGraph + ChromaDB + Groq)
 ====================================================================================
 
   Alertmanager Webhook (<30s on 5xx / CircuitBreakerOpen / ServiceDown / KafkaLag)
@@ -95,21 +95,22 @@ LOOP B: SENTINELOPS AI TRIAGE LAYER (Stages 3–5 · LangGraph + ChromaDB + Groq
 
 ## 2. Locked Project Scope (What We Build vs. What We Cut)
 
-To deliver high research novelty within **12 weeks**, **16 GB RAM**, and **₹0–₹1,000/month**, scope is strictly locked:
+To deliver high research novelty within **12 weeks**, an **8 GB RAM / 4 CPU Docker limit**, and **₹0–₹1,000/month**, scope is strictly locked (see [ADR-009](docs/adr/009-scope-lock-and-resource-budget.md)):
 
 ### In Scope (Core MTech Deliverables)
-- **Stabilized Insurance Testbed**: Fix `audit-service`, clean duplicate-email `409` handling, wire Redis rule caching in `rating-service`, cap JVM heaps (`-Xmx384m`).
+- **Stabilized Insurance Testbed**: Wire Redis rule caching in `rating-service`, clean duplicate-email `409` handling and structured errors, check Kafka correlation invariants, cap JVM heaps and container memory. `audit-service` is parked.
 - **Full Observability Triad**: Add structured JSON logs + **Loki/Promtail** + **Alertmanager** webhook alongside existing Prometheus, Grafana, and Jaeger.
-- **SentinelOps AI (LangGraph + ChromaDB + Groq)**: 5-agent real-time triage (`Observe`, `RAG`, `RCA`, `Business Impact`, `Runbook`) using `BAAI/bge-small-en-v1.5` embeddings and **Groq** as the baseline LLM.
-- **Enterprise Guardrails & Lightweight Auth**: Pre-LLM PII scrubber, prompt-injection delimiters, citation verifier, HITL action approval, and lightweight gateway JWT/API-key auth.
-- **Controlled Fault-Injection & Evaluation Benchmark**: `k6` traffic + 8 repeatable Docker/network fault scenarios, plus **Stage 7** ablation comparing **Log-only**, **Single-RAG**, **Groq Multi-Agent**, and **Gemini Flash/Flash-Lite**.
-- **Lean AWS Cloud Demo**: Single-EC2 Docker Compose profile + AWS SSM Parameter Store (free tier).
+- **SentinelOps AI (LangGraph + ChromaDB + Groq)**: five-step triage (`Observe`, `RAG`, `RCA`, `Impact + Runbook`, `Verify`) where Observe and RAG are deterministic and only two steps call the LLM, using `BAAI/bge-small-en-v1.5` embeddings and **Groq** as the baseline LLM.
+- **Guardrails & Lightweight Auth**: Pre-LLM PII scrubber, prompt-injection delimiters, citation verifier, HITL action approval, and a simple gateway API-key filter.
+- **Controlled Fault-Injection & Evaluation Benchmark**: `k6` traffic + 6 repeatable Docker fault scenarios run 3 times each, comparing **log-only**, **single-RAG** and the **full pipeline** on Groq (Gemini Flash is an optional stretch run).
+- **Lean AWS Cloud Demo**: Single `t3.large` EC2 (same 8 GB as local, 2 vCPU vs 4 locally) running the same Docker Compose plus an override, secrets in AWS SSM Parameter Store, stopped when idle.
 
 ### Out of Scope (Explicitly Excluded to Protect Timeline & Budget)
 - ❌ **No new insurance business features** (no UI portal, no complex SpEL engine, no real ML fraud training in `risk-service`).
 - ❌ **No Kubernetes / EKS / Terraform / Helm / LitmusChaos** (use Docker Compose + Docker/Toxiproxy chaos scripts).
-- ❌ **No Keycloak or HashiCorp Vault** (use lightweight gateway JWT filter + `.env`/Docker Secrets locally + AWS SSM in cloud).
-- ❌ **No local large LLMs** (stay on Groq / Gemini APIs to fit 16 GB RAM).
+- ❌ **No Keycloak or HashiCorp Vault** (use a simple gateway API-key filter + `.env`/Docker Secrets locally + AWS SSM in cloud).
+- ❌ **No local large LLMs** (stay on Groq / Gemini APIs to fit the 8 GB Docker limit).
+- ❌ **No `audit-service`** (parked) and no deeper insurance logic: PolicyFlow stays a simple testbed.
 - ❌ **No unapproved autonomous infrastructure mutations** (all remediation actions require HITL confirmation).
 
 ---
@@ -119,10 +120,10 @@ To deliver high research novelty within **12 weeks**, **16 GB RAM**, and **₹0�
 | Layer | Status | Details |
 |---|---|---|
 | **Core Insurance Services** | ~85% Built | `api-gateway` (`8090`), `customer-service` (`8081`), `policy-service` (`8080`), `rating-service` (`8082`), `claims-service` (`8083`), `risk-service` (`8000`). |
-| **Broken / Partial Items** | Needs Stage 1 | `audit-service` (`8084`) is behind `profiles: ["audit"]` and fails compile (cross-service imports + missing `ProcessedEventDto`/`ProcessedEventMapper`); Redis in `rating-service` is unused. |
+| **Partial Items** | Needs Stage 1 | Redis in `rating-service` is unused; no structured error handling; `audit-service` is parked (see ADR-009). |
 | **Metrics & Tracing** | Built | OTel Java Agent → Jaeger (`16686`); Prometheus (`9090`) + Kafka/Postgres/Redis exporters + `alerts.yml` + Grafana (`3000`). |
 | **Log Aggregation (Loki)** | Missing | Scheduled for **Stage 2** (JSON logs + Promtail + Loki + Alertmanager). |
-| **Agentic AI (`sentinelops-ai`)** | 0% Built | Scheduled for **Stages 3–5**. |
+| **Agentic AI (`sentinelops-ai`)** | 0% Built | Scheduled for **Stages 4–6**. |
 
 ---
 
@@ -132,15 +133,15 @@ Detailed commands and pass/fail criteria for every stage live in [03-EXACT-EXECU
 
 | Weeks | Stage | Deliverable | Exit Gate Test |
 |---|---|---|---|
-| **Week 1** | **Stage 0** | Baseline bring-up + `-Xmx384m` RAM caps | All 6 `testscript/*.sh` pass (`Failed: 0`) |
-| **Week 1–2** | **Stage 1** | Fix `audit-service`, HTTP `409` handler, Redis `@Cacheable` | `mvn test` passes; audit DB & Redis keys verified |
-| **Week 2** | **Stage 2** | JSON logging + **Loki/Promtail** + **Alertmanager** webhook | Query logs by `X-Correlation-ID` in Loki; alert fires ≤30s |
-| **Week 3** | **Stage 3** | `sentinelops-ai` skeleton + **ChromaDB** (`bge-small-en-v1.5`) | `Recall@3 ≥ 80%` on 10 incident queries |
-| **Week 4–5** | **Stage 4** | **LangGraph 5-Agent** workflow + **Groq** + Jaeger/Loki/Prom tools | Live `customer-service` outage diagnosed accurately in ≤15s |
-| **Week 6–7** | **Stage 5** | PII scrubber, injection delimiters, citation verifier, HITL, JWT | `0%` PII leakage; injection ignored; unauth returns `401` |
-| **Week 8–9** | **Stage 6** | `k6` load generator + 8 repeatable fault-injection scripts | `100%` fault detection; `≥87.5%` Top-1 RCA; `8/8` recovery |
-| **Week 10** | **Stage 7** | Multi-model & ablation eval (**Groq vs. Gemini** & baselines) | Reproducible CSV/charts (Accuracy, MTTI, Cost, Safety) |
-| **Week 11–12** | **Stage 8** | Lean single-EC2 AWS deploy + GitHub Actions CI + Thesis | Clean EC2 `smoke-test.sh` + live 5-min demo rehearsal |
+| **Week 1** | **Stage 0** | Baseline bring-up + memory caps (8 GB / 4 CPU) | All 6 `testscript/*.sh` pass; under 4 GiB idle; no OOM kills |
+| **Week 1–2** | **Stage 1** | Redis `@Cacheable`, structured errors with `409`, Kafka correlation checks | `mvn test` passes; Redis keys verified; duplicate email returns `409` |
+| **Week 2–3** | **Stage 2** | JSON logging + **Loki/Promtail** + **Alertmanager** + fast alerts | Logs found by `X-Correlation-ID`; webhook within 30s |
+| **Week 3–4** | **Stage 3** | `k6` traffic + first 4 fault scripts + ground truth | Each fault reproducible 3x with clean recovery |
+| **Week 4–5** | **Stage 4** | `sentinelops-ai` skeleton + **ChromaDB** (`bge-small-en-v1.5`) | `Recall@3 ≥ 80%` on 10 incident queries |
+| **Week 5–7** | **Stage 5** | Triage graph: collectors + 2 **Groq** LLM calls + incident store | Live `customer-service` outage diagnosed in ≤15s |
+| **Week 7–8** | **Stage 6** | PII scrubber, injection delimiters, citation verifier, HITL, API key | `0%` PII leakage; injection ignored; no key returns `401` |
+| **Week 8–10** | **Stage 7** | Remaining faults + evaluation (6 faults × 3 runs, baselines, Gemini optional) | One script regenerates all tables and charts |
+| **Week 11–12** | **Stage 8** | Lean single-EC2 AWS deploy + GitHub Actions CI + Thesis | Clean EC2 `smoke-test.sh` + one live triage demo |
 
 ---
 
@@ -169,7 +170,7 @@ bash testscript/resilience-test.sh
 ```
 
 **Local Ports:**
-- API Gateway: `8090` · Policy: `8080` · Customer: `8081` · Rating: `8082` · Claims: `8083` · Audit (after Stage 1): `8084` · Risk: `8000`
+- API Gateway: `8090` · Policy: `8080` · Customer: `8081` · Rating: `8082` · Claims: `8083` · Risk: `8000`
 - Prometheus: `9090` · Grafana: `3000` (`admin`/`admin`) · Jaeger: `16686`
 
 ---

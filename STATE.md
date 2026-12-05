@@ -1,57 +1,66 @@
 # Project State Tracker (`STATE.md`)
 
 **Last Updated:** 2026-12-05  
-**Active Stage:** `Stage 0` (Baseline Validation & 16 GB RAM Fit)  
-**Primary LLM Target:** Groq (`langchain-groq`) — Gemini comparison reserved for `Stage 7`
+**Active Stage:** `Stage 0` (Baseline validation and 8 GB / 4 CPU fit)  
+**Scope:** locked in [ADR-009](docs/adr/009-scope-lock-and-resource-budget.md). Do not add scope without updating that ADR and this file.  
+**Primary LLM Target:** Groq (`langchain-groq`). Gemini is an optional stretch run in Stage 7.
+
+---
+
+## Environment Budget
+
+- Docker Desktop is limited to **8 GB RAM and 4 CPUs** (WSL2 `.wslconfig`: memory=8GB, processors=4, swap=2GB; swap can hide memory pressure, so judge fit by RAM; laptop has more; do not raise the limit unless a measured requirement does not fit, and record the reason here).
+- Measured idle baseline (2026-12-05, `docker stats --no-stream`): about **1.6 GiB** across 14 containers (Kafka and kafka-exporter were not running in that snapshot). JVM services idle at 235-275 MiB each. CPU, not RAM, is the tighter limit: JVMs sit at 65-85% of a core while starting.
+- k6 runs on the host with at most 10 virtual users. `sentinelops-ai` may run on the host during development if Docker memory gets tight.
 
 ---
 
 ## Stage Progress Checklist
 
-- [ ] **Stage 0:** Baseline validation (`docker compose up -d --build`, `-Xmx384m` JVM caps, all 6 `testscript/*.sh` pass)
-- [ ] **Stage 1:** Platform stabilization (fix `audit-service`, duplicate-email `409` handler, Redis `@Cacheable` in `rating-service`)
-- [ ] **Stage 2:** Complete observability (JSON logs + Loki/Promtail + Alertmanager webhook + tuned alert windows)
-- [ ] **Stage 3:** Knowledge base & RAG (`services/sentinelops-ai` + ChromaDB + `BAAI/bge-small-en-v1.5`, `Recall@3 ≥ 80%`)
-- [ ] **Stage 4:** SentinelOps AI core (LangGraph 5-agent workflow + Groq + Jaeger/Loki/Prom tools, diagnose outage ≤15s)
-- [ ] **Stage 5:** Guardrails & security (PII redactor, injection delimiters, citation verifier, HITL gate, gateway JWT)
-- [ ] **Stage 6:** Load & chaos suite (`k6` traffic + 8 fault-injection scenarios, Top-1 RCA ≥ 87.5%)
-- [ ] **Stage 7:** Multi-model & ablation evaluation (Log-only vs. Single-RAG vs. Groq Multi-Agent vs. Gemini Flash/Flash-Lite)
-- [ ] **Stage 8:** Lean single-EC2 AWS deploy + CI + thesis defense package
+- [ ] **Stage 0:** Baseline validation (`docker compose up -d --build`, compose memory caps, all 6 `testscript/*.sh` pass, Docker memory under 4 GiB idle)
+- [ ] **Stage 1:** Stabilization (Redis `@Cacheable` in `rating-service`, structured error responses with `409` on duplicate email, Kafka `correlationId` and key checks, tests for new code)
+- [ ] **Stage 2:** Observability (JSON logs, Loki + Promtail, Alertmanager to a stub webhook, fast alert timing)
+- [ ] **Stage 3:** Load and first faults (`k6` traffic, 4 fault scripts, ground-truth file)
+- [ ] **Stage 4:** Knowledge base and RAG (`sentinelops-ai` skeleton, ChromaDB, `BAAI/bge-small-en-v1.5`, `Recall@3 >= 80%`)
+- [ ] **Stage 5:** Triage graph (deterministic collectors + 2 Groq LLM calls, incident store, diagnose outage in 15s or less)
+- [ ] **Stage 6:** Guardrails and minimal auth (PII scrubber, injection delimiters, citation verifier, HITL gate, gateway API key)
+- [ ] **Stage 7:** Remaining faults and evaluation (6 faults x 3 runs, log-only vs single-RAG vs full pipeline, Gemini optional)
+- [ ] **Stage 8:** Lean single-EC2 AWS deploy, CI, thesis and demo package
 
 ---
 
 ## What Is Already Working (Verified)
 
-- `services/api-gateway` (`8090`): routes `/api/*` → `/api/api/v1/*`, injects/returns `X-Correlation-ID`
-- `services/customer-service` (`8081`): Customer/Driver/Vehicle CRUD + Kafka `customer.events`
-- `services/policy-service` (`8080`): Quote lifecycle, Policy, effective-dated `PolicyVersion`, Endorsements, `CustomerClient` (Resilience4j) + Kafka `policy.events`
-- `services/rating-service` (`8082`): Rule CRUD & evaluation + PostgreSQL (`Redis` dependency present, caching not yet wired)
-- `services/claims-service` (`8083`): FNOL claims + `PolicyClient` (Resilience4j) + Kafka `claim.events`
-- `services/risk-service` (`8000`): FastAPI Kafka consumer (`claim.events` → `risk.events`) + `/metrics`
-- Observability in `docker-compose.yml`: OTel Java agent → **Jaeger** (`16686`), **Prometheus** (`9090`), **Grafana** (`3000`), `kafka-exporter` (`9308`), `postgres-exporter` (`9187`), `redis-exporter` (`9121`)
-- Verification scripts in `testscript/`: `smoke-test.sh`, `policy-test.sh`, `claims-test.sh`, `gateway-test.sh`, `observability-test.sh`, `resilience-test.sh`
+- `api-gateway` (`8090`): routes `/api/*` to `/api/api/v1/*`, injects and returns `X-Correlation-ID`
+- `customer-service` (`8081`), `policy-service` (`8080`), `rating-service` (`8082`), `claims-service` (`8083`), `risk-service` (`8000`)
+- Cross-service validation: `policy-service` checks the customer before quote creation, `claims-service` checks the policy (exists, same customer, claimable status) before claim creation. Both use `RestClient` with timeouts, Resilience4j retry and circuit breaker (`CustomerClient`, `PolicyClient`), return `422` for unknown references and `503` when the dependency is down.
+- Observability: OpenTelemetry Java agent to **Jaeger** (`16686`), **Prometheus** (`9090`) with alert rules, **Grafana** (`3000`), exporters for Kafka, Postgres and Redis
+- Scripts in `testscript/`: `smoke-test.sh`, `policy-test.sh`, `claims-test.sh`, `gateway-test.sh`, `observability-test.sh`, `resilience-test.sh`
 
 ---
 
-## Known Blockers & Technical Debt
+## Parked / Cut
 
-1. **`audit-service` (`8084`) does not compile / is behind `profiles: ["audit"]`:**
-   - `AuditEventConsumer.java` imports event classes from `customer-service` and `policy-service` packages.
-   - `AuditEventService.java` imports missing `ProcessedEventDto` and `ProcessedEventMapper`.
-   - **Planned fix:** Stage 1.
-2. **No Log Aggregation (`Loki`) yet:**
-   - Services log plain text to stdout. Need JSON logs + Promtail + Loki before Stage 4 RCA log queries.
-   - **Planned fix:** Stage 2.
-3. **Duplicate email in `customer-service` returns `500`:**
-   - Add `@RestControllerAdvice` returning `409 Conflict` in Stage 1 (and update `testscript/smoke-test.sh` line 40).
-4. **Redis unused in `rating-service`:**
-   - Wire `@Cacheable` on active rules in Stage 1.
+- **`audit-service`:** parked (not on the RCA path, costs RAM). Removed from compose, gateway routes and Prometheus targets. Source kept with `services/audit-service/PARKED.md`.
+- **Gateway JWT:** replaced by a simple API key filter in Stage 6.
+- **Kubernetes, Keycloak, Vault, new insurance features:** out of scope.
+
+---
+
+## Known Issues and Technical Debt
+
+1. No log aggregation. Services log plain text. Fix in Stage 2.
+2. Duplicate email in `customer-service` returns `500`. There is no `@RestControllerAdvice` in any service. Fix in Stage 1 (shared pattern: structured error body with `correlationId`).
+3. Redis is configured but unused in `rating-service`. Fix in Stage 1.
+4. `policy-service`, `claims-service` have no unit tests. Add tests for new code as each stage lands.
+5. `risk-service` consumer does not carry `correlationId` into its own logs or events. Check in Stage 1.
+6. Alert timing is too slow for the 30s gate: scrape and evaluation are 15s, `for:` values are 1-5 minutes, Alertmanager default `group_wait` is 30s. Fix in Stage 2.
 
 ---
 
 ## Exact Next Step (Resume Here)
 
-1. In `docker-compose.yml`, add `-Xms128m -Xmx384m` to `x-otel-java.JAVA_TOOL_OPTIONS` to fit 16 GB RAM cleanly.
-2. Run `docker compose up -d --build`.
-3. Execute all 6 scripts in `testscript/` (`smoke-test.sh`, `policy-test.sh`, `claims-test.sh`, `gateway-test.sh`, `observability-test.sh`, `resilience-test.sh`) and confirm `Failed: 0`.
-4. Mark Stage 0 complete in this file and begin Stage 1 (`audit-service` repair).
+1. Apply the scope-lock patch (compose memory caps, audit parked, docs).
+2. Run `docker compose up -d --build`, then `docker stats --no-stream`. Confirm no container is `OOMKilled` and total memory is under 4 GiB at idle.
+3. Run all 6 scripts in `testscript/` and confirm `Failed: 0`.
+4. Mark Stage 0 complete here and begin Stage 1.

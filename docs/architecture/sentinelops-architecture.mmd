@@ -1,35 +1,68 @@
 flowchart TB
-    subgraph LoopA["Loop A: PolicyFlow Insurance Microservices"]
-        Client["Client / k6 Traffic"] --> GW["API Gateway (:8090)<br/>X-Correlation-ID + JWT (Stage 5)"]
-        GW --> CS["Customer Service (:8081)"]
-        GW --> PS["Policy Service (:8080)<br/>Resilience4j CustomerClient"]
-        GW --> RS["Rating Service (:8082)<br/>Rules + Redis Cache"]
-        GW --> Claims["Claims Service (:8083)<br/>Resilience4j PolicyClient"]
-        PS -->|Sync REST| CS
-        Claims -->|Sync REST| PS
-        CS & PS & Claims --> Kafka["Apache Kafka"]
-        Kafka --> Risk["Risk Service (:8000)"]
-        Kafka --> Audit["Audit Service (:8084)"]
-        CS & PS & RS & Claims & Audit --> PG["PostgreSQL (per-service DBs)"]
-        RS --> Redis["Redis (:6379)"]
+    subgraph Harness["Test harness"]
+        K6["k6 traffic (host, max 10 VUs)"]
+        Faults["Fault scripts + ground truth"]
     end
 
-    subgraph Telemetry["Observability Triad"]
-        OTel["OpenTelemetry Java Agent"] --> Jaeger["Jaeger (:16686) - Traces"]
-        Metrics["Actuator / FastAPI / Exporters"] --> Prom["Prometheus (:9090) + Alertmanager"]
-        Logs["JSON Logs -> Promtail"] --> Loki["Loki (:3100) - Logs"]
-        Prom & Jaeger & Loki --> Grafana["Grafana (:3000)"]
+    subgraph LoopA["Loop A: PolicyFlow (scope frozen)"]
+        GW["API Gateway :8090<br/>X-Correlation-ID + API key (Stage 6)"]
+        CS["Customer :8081"]
+        PS["Policy :8080<br/>Resilience4j CustomerClient"]
+        RS["Rating :8082<br/>Rules + Redis cache"]
+        Claims["Claims :8083<br/>Resilience4j PolicyClient"]
+        Kafka["Kafka"]
+        Risk["Risk :8000"]
+        PG["PostgreSQL"]
+        Redis["Redis"]
+        GW --> CS
+        GW --> PS
+        GW --> RS
+        GW --> Claims
+        PS -->|sync REST| CS
+        Claims -->|sync REST| PS
+        CS --> Kafka
+        PS --> Kafka
+        Claims --> Kafka
+        Kafka --> Risk
+        CS --> PG
+        PS --> PG
+        RS --> PG
+        Claims --> PG
+        RS --> Redis
     end
 
-    LoopA --> Telemetry
+    K6 --> GW
+    Faults -.->|inject / restore| LoopA
 
-    subgraph LoopB["Loop B: SentinelOps AI (LangGraph + ChromaDB + Groq)"]
-        Prom -->|Alert Webhook| Observe["1. Observe Agent<br/>Extract correlationId & anomaly"]
-        Observe --> RAG["2. RAG Agent<br/>ChromaDB + bge-small-en-v1.5"]
-        RAG --> Scrub["Pre-LLM PII Redaction<br/>& Injection Delimiters"]
-        Jaeger & Loki & Prom -->|Telemetry Fetch| Scrub
-        Scrub --> RCA["3. RCA Agent<br/>Groq LLM (Eval vs Gemini in Stage 7)"]
-        RCA --> Impact["4. Business Impact Agent<br/>Blocked Quotes / Claims SLA"]
-        Impact --> Runbook["5. Runbook + Citation Verifier<br/>+ HITL Approval Gate"]
-        Runbook --> IncidentDB["PostgreSQL (sentinelops)"]
+    subgraph Telemetry["Observability"]
+        Prom["Prometheus + exporters"]
+        AM["Alertmanager"]
+        Jaeger["Jaeger traces"]
+        Loki["Loki logs (Stage 2)"]
+        Grafana["Grafana"]
+        Prom --> AM
+        Prom --> Grafana
+        Jaeger --> Grafana
+        Loki --> Grafana
     end
+
+    LoopA --> Prom
+    LoopA --> Jaeger
+    LoopA --> Loki
+
+    subgraph LoopB["Loop B: SentinelOps AI (LangGraph + Groq)"]
+        Observe["1. Observe<br/>fuse by correlationId (no LLM)"]
+        RAG["2. RAG<br/>ChromaDB lookup (no LLM)"]
+        Guard["PII scrub + injection delimiters"]
+        RCA["3. RCA<br/>LLM call 1"]
+        Impact["4. Impact + Runbook<br/>LLM call 2"]
+        Verify["Citation verifier (no LLM)"]
+        HITL["HITL approval gate"]
+        Observe --> RAG --> Guard --> RCA --> Impact --> Verify --> HITL
+    end
+
+    AM -->|webhook| Observe
+    Jaeger -->|trace by ID| Observe
+    Loki -->|logs by ID| Observe
+    HITL --> IncidentDB["sentinelops DB (in existing Postgres)"]
+    IncidentDB --> Eval["Evaluation harness<br/>6 faults x 3 runs"]

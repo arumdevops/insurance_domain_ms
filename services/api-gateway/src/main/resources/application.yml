@@ -34,12 +34,6 @@ spring:
             - Path=/api/claims,/api/claims/**
           filters:
             - RewritePath=/api/(?<rest>.*), /api/api/v1/$\{rest}
-        - id: audit
-          uri: http://audit-service:8084
-          predicates:
-            - Path=/api/audit,/api/audit/**
-          filters:
-            - RewritePath=/api/(?<rest>.*), /api/api/v1/$\{rest}
 
 management:
   endpoints:
